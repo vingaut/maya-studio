@@ -1,0 +1,39 @@
+from __future__ import annotations
+
+import pytest
+
+from maya_studio.core import catalog
+
+
+def test_catalog_size() -> None:
+    assert len(catalog.all_entries()) == 33
+
+
+def test_ids_unique() -> None:
+    ids = catalog.ids()
+    assert len(ids) == len(set(ids))
+
+
+def test_families() -> None:
+    assert catalog.families() == {
+        "glm": 8,
+        "ds4": 8,
+        "mm3": 3,
+        "hy4": 5,
+        "ik2": 4,
+        "ling": 3,
+        "qwen": 2,
+    }
+
+
+def test_sizes_positive() -> None:
+    assert all(entry.size_gb > 0 for entry in catalog.all_entries())
+
+
+def test_installable_count() -> None:
+    assert len(catalog.installable()) == 32
+
+
+def test_by_id_unknown() -> None:
+    with pytest.raises(KeyError):
+        catalog.by_id("nope")
