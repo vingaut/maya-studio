@@ -45,9 +45,15 @@ def token_file() -> Path:
 
 
 def get_token(
-    runner: Runner = run, legacy: Path | None = None
+    runner: Runner = run,
+    legacy: Path | None = None,
+    allow_cli_token: bool = False,
 ) -> tuple[str | None, str]:
-    """→ (token, source). Sources : env, keyring, file, huggingface, none."""
+    """→ (token, source). Sources : env, keyring, file, huggingface, none.
+
+    Le token de `hf auth login` (`~/.cache/huggingface/token`) n'est lu que si
+    `allow_cli_token` est vrai : jamais par défaut, et jamais embarqué dans le binaire.
+    """
     for variable in ENV_VARS:
         value = os.environ.get(variable)
         if value:
@@ -68,17 +74,38 @@ def get_token(
     except OSError:
         pass
 
-    legacy_path = (
+    if allow_cli_token:
+        legacy_path = (
+            legacy
+            if legacy is not None
+            else Path("~/.cache/huggingface/token").expanduser()
+        )
+        try:
+            value = legacy_path.read_text(encoding="utf-8").strip()
+            if value:
+                return value, "huggingface"
+        except OSError:
+            pass
+
+    return None, "none"
+
+
+def import_cli_token(runner: Runner = run, legacy: Path | None = None) -> str | None:
+    """Importe explicitement le token de `hf auth login` dans le keyring (ou le fichier 0600).
+
+    Retourne « keyring » ou « file » ; None si aucun token n'est trouvé. Cette fonction n'est
+    appelée que par `--import-hf-token` : le token n'est jamais lu implicitement.
+    """
+    path = (
         legacy if legacy is not None else Path("~/.cache/huggingface/token").expanduser()
     )
     try:
-        value = legacy_path.read_text(encoding="utf-8").strip()
-        if value:
-            return value, "huggingface"
+        value = path.read_text(encoding="utf-8").strip()
     except OSError:
-        pass
-
-    return None, "none"
+        return None
+    if not value:
+        return None
+    return set_token(value, runner)
 
 
 def set_token(token: str, runner: Runner = run) -> str:

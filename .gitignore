@@ -8,3 +8,12 @@ dist/
 .ruff_cache/
 *.zip
 *.log
+
+# Secrets et données locales : jamais versionnés
+.env
+.env.*
+secrets/
+*.token
+settings.json
+state.json
+maya-report*.zip

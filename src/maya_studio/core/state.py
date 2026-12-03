@@ -142,6 +142,20 @@ class State:
         self.data["last_error"] = reason
         self.save()
 
+    def ensure_step(self, step: str, **sections: dict[str, Any]) -> None:
+        """Avance si nécessaire, met à jour les sections, ne régresse jamais (idempotent)."""
+        if step not in _STEP_INDEX:
+            raise StateError(f"étape inconnue : {step}")
+        for name, values in sections.items():
+            self.set_section(name, **values)
+        if _STEP_INDEX[step] > _STEP_INDEX[self.step]:
+            self.data["step"] = step
+            completed = self.completed
+            if step not in completed:
+                completed.append(step)
+            self.data["completed"] = completed
+        self.save()
+
     def fail(self, message: str) -> None:
         self.data["last_error"] = message
         self.save()

@@ -54,6 +54,8 @@ def default_settings() -> dict[str, Any]:
         "hf": {
             "endpoint": "https://huggingface.co",
             "token_source": "keyring",
+            # le token de `hf auth login` n'est jamais lu implicitement
+            "read_cli_token": False,
         },
         "logging": {"level": "info", "redact": True},
     }

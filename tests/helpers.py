@@ -63,7 +63,7 @@ class FakeRunner:
         self.default = default
         self.calls: list[list[str]] = []
 
-    def __call__(self, cmd: Sequence[str]) -> tuple[int, str, str]:
+    def __call__(self, cmd: Sequence[str], cwd: Any = None) -> tuple[int, str, str]:
         command = [str(part) for part in cmd]
         self.calls.append(command)
         value = self.outputs.get(command[0])

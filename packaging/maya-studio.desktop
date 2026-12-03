@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Maya Studio
+Comment=Bootstrap et lancement de Project Maya
+Exec=maya-studio --gui
+Icon=maya-studio
+Terminal=false
+Categories=Development;Utility;
+Keywords=maya;llm;cuda;launcher;
+StartupWMClass=maya-studio

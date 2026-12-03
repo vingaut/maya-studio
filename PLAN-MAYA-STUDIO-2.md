@@ -10,6 +10,27 @@
 
 ---
 
+## État d'avancement (3 décembre 2026)
+
+Dépôt : `~/Apps/maya-studio`, branche `main`, binaire onedir 22 Mo, **103 tests**.
+
+| Phase | État | Livré |
+| --- | --- | --- |
+| P0 — Socle | ✅ | package, XDG, settings/state, `gpus.py` (UUID), catalogue 33, compat |
+| P1 — Détection | ✅ | `repo.py`, `toolchain.py`, `probe.py` |
+| P2 — Bootstrap headless | ✅ | `bootstrap.py` : dry-run, reprise, faux `maya.sh` testé |
+| P3 — Serveur | ✅ | `process.py`, `server.py`, `/health`, `--start/--stop/--health` |
+| P4 — Assistant Qt | ⏳ | UI minimale seulement (matériel + sélection) |
+| P5 — Toolchain install | ⏳ | commande `pkexec` prête, non exécutée |
+| P6 — Modèles/HF | ⏳ | catalogue + token opt-in |
+| P7 — Mises à jour | ⏳ | `Repo.update` / `rollback` prêts |
+| P8 — Empaquetage | ⏳ | spec onedir, `build-deb.sh`, CI |
+| P9 — Finitions | ⏳ | — |
+
+Sécurité : token HF **opt-in**, scanner `security.py`, CI, binaire scanné (aucun secret).
+
+---
+
 ## 0. Ce qui change par rapport à la v2.0
 
 | # | v2.0 | v2.1 corrigé |

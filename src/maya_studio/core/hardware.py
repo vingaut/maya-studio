@@ -217,6 +217,8 @@ def detect_cuda(run: Runner = run_command) -> dict[str, Any]:
         if not Path(candidate).exists():
             continue
         code, out, err = run([candidate, "--version"])
+        if code != 0:
+            continue
         text = out or err
         match = re.search(r"release\s+(\d+\.\d+)", text)
         return {

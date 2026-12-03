@@ -6,9 +6,9 @@ Maya Studio installe, configure et lance Maya sur une machine Ubuntu : détectio
 clone du dépôt, toolchain CUDA, choix et téléchargement du modèle, écriture de la config,
 démarrage du serveur et vérification de `/health`.
 
-> **État : P0 (socle).** Le noyau, la détection matérielle dynamique, les préférences, l'état et
-> la couche de compatibilité sont en place et testés. L'assistant graphique complet, le bootstrap
-> et les mises à jour arrivent dans les phases suivantes (voir `PLAN-MAYA-STUDIO-2.md`).
+> **État : P0 à P3.** Le noyau, la détection matérielle dynamique, le dépôt, la toolchain, la
+> sonde `--check`, le bootstrap headless et le serveur (`/health`, start/stop) sont en place et
+> testés. L'assistant graphique complet (P4) et l'auto-update signé (P7) restent à faire.
 
 ## Le principe qui compte : les GPU ne sont pas figés
 
@@ -24,58 +24,78 @@ GPU par bus PCI : **ajouter une carte décale les index**. Maya Studio ne stocke
 | Remplacement | retrait + ajout |
 | Plus aucune carte | blocage avec message clair |
 
+Le `--gpus` passé à `maya.sh` est **toujours** généré depuis la sélection résolue, jamais recopié
+d'une config.
+
+## Token Hugging Face
+
+Le token n'est **jamais** versionné et **jamais** embarqué dans le binaire :
+
+- aucune valeur par défaut dans le code ;
+- sources, dans l'ordre : `HF_TOKEN` (environnement), GNOME Keyring, fichier 0600 ;
+- le token de `hf auth login` n'est lu que sur demande explicite : `maya-studio --import-hf-token` ;
+- jamais en argument de commande, masqué dans les rapports ;
+- `.gitignore`, `tests/test_no_secrets.py`, `scripts/check_no_secrets.py` et le build PyInstaller
+  (`datas=[]` + scan du binaire) empêchent toute fuite.
+
+Voir [SECURITY.md](SECURITY.md).
+
 ## Installation
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-# interface graphique (optionnelle en P0)
+# interface graphique (optionnelle)
 .venv/bin/pip install -e ".[gui]"
 ```
 
 ## Utilisation
 
 ```bash
-# Détection matérielle, JSON sur stdout (lecture seule)
+# Matériel, GPU, CUDA (lecture seule)
 maya-studio --detect
-
-# Vérification de démarrage : détecte, compare au dernier état, résout la sélection
-# et enregistre le nouveau snapshot
-maya-studio --startup
-
-# État courant
+maya-studio --startup          # détecte, compare au dernier état, enregistre
 maya-studio --status
 
-# Rapport de diagnostic (zip)
-maya-studio --report /tmp/maya-report.zip
+# Toolchain
+maya-studio --toolchain        # paquets, CUDA, driver, CUDA recommandé
+maya-studio --toolchain --install-packages --dry-run
+maya-studio --toolchain --install-packages   # pkexec apt-get
 
-# Interface minimale
+# Dépôt et sonde
+maya-studio --probe --repo ~/IA/project-maya
+maya-studio --catalog
+
+# Bootstrap headless (clone/adoption → check → setup → config)
+maya-studio --bootstrap --model glm-maya-xs --dry-run
+maya-studio --bootstrap --model glm-maya-xs --context 131072
+
+# Serveur
+maya-studio --start --config ~/IA/project-maya/maya-ds4.json
+maya-studio --health
+maya-studio --stop
+
+# Rapport / interface
+maya-studio --report /tmp/maya-report.zip
 maya-studio --gui
 ```
 
-`--detect` produit un JSON stable, consommable par l'interface ou par un script :
+`--bootstrap` exige `--model` : l'id du catalogue (`--catalog`). Le setup reçoit toujours
+explicitement le quant et le contexte — les défauts de `--yes` sont dangereux (DeepSeek = UD-Q8,
+467 Go).
 
-```json
-{
-  "hardware": {
-    "gpus": [
-      {"index": 0, "uuid": "GPU-…", "pci": "00000000:3B:00.0",
-       "name": "Quadro RTX 5000", "vram_mib": 16384, "compute_cap": "7.5"}
-    ],
-    "ram_gib": 750.0,
-    "cuda": {"version": "13.1", "nvcc": "/usr/local/cuda/bin/nvcc"},
-    "driver": "595.99.02"
-  },
-  "selection": {
-    "mode": "auto",
-    "uuids": ["GPU-…"],
-    "indices": [0],
-    "missing": [],
-    "added": [],
-    "warnings": []
-  }
-}
+## Ce que fait le bootstrap
+
 ```
+repo    : adopte le dépôt existant ou clone --filter=blob:none, checkout du tag
+probe   : maya.sh --check --yes --plain  (ne compile, ne télécharge, ne lance rien)
+setup   : maya.sh --setup --model … --download-model --no-start --yes --plain
+          (build + téléchargement + pack + config, en un seul appel)
+config  : lit la config maya-*.json écrite par le setup
+start   : optionnel ; maya.sh --config … puis attente de /health
+```
+
+Chaque étape écrit `state.json` ; une interruption reprend sans tout refaire.
 
 ## Tests
 
@@ -84,7 +104,15 @@ maya-studio --gui
 ```
 
 Les tests couvrent notamment le décalage d'index après ajout/retrait de GPU, la migration des
-configs v1 (index → UUID), le mapping catalogue → CLI et les préférences.
+configs v1 (index → UUID), le clone/checkout/rollback, la toolchain, le parsing de `--check`,
+le bootstrap avec un faux `maya.sh`, le serveur (`/health`), et l'absence de secret dans le dépôt.
+
+## Empaquetage
+
+```bash
+./packaging/build-onedir.sh     # dist/maya-studio/ + scan anti-secret
+./packaging/build-deb.sh        # dist/maya-studio_<version>_amd64.deb
+```
 
 ## Arborescence
 
@@ -92,7 +120,8 @@ configs v1 (index → UUID), le mapping catalogue → CLI et les préférences.
 src/maya_studio/
 ├── paths.py          répertoires XDG
 ├── util.py           écriture atomique, JSON, merge
-├── cli.py            --detect, --startup, --status, --report, --gui
+├── security.py       détection de secrets (dépôt, binaires)
+├── cli.py            --detect, --toolchain, --probe, --bootstrap, --start, --stop, --health…
 ├── core/
 │   ├── gpus.py       identité UUID, sélection, diff
 │   ├── hardware.py   nvidia-smi, CUDA, RAM, disques, oomd
@@ -101,9 +130,15 @@ src/maya_studio/
 │   ├── startup.py    détection + diff + résolution à chaque démarrage
 │   ├── catalog.py    33 modèles, 7 familles
 │   ├── compat.py     catalogue → CLI Maya, détection de drapeaux
-│   ├── secrets.py    token HF (keyring, fallback 0600)
+│   ├── repo.py       clone, adoption, fetch/checkout, rollback
+│   ├── toolchain.py  paquets, CUDA/driver, installation pkexec
+│   ├── probe.py      maya.sh --check, parsing du verdict
+│   ├── process.py    groupes de processus, sortie en flux, SIGTERM/SIGKILL
+│   ├── server.py     commande, /health, start/stop
+│   ├── bootstrap.py  orchestration headless
+│   ├── secrets.py    token HF (keyring, fallback 0600, opt-in)
 │   └── diagnostics.py rapport expurgé
-└── ui/app.py         interface minimale PySide6 (optionnelle)
+└── ui/app.py         interface minimale PySide6
 ```
 
 ## Licence

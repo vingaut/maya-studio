@@ -36,3 +36,28 @@ def test_delete(monkeypatch, tmp_path: Path) -> None:
 def test_masked() -> None:
     assert "…" in secrets.masked("hf_abcdefghijklmnop")
     assert secrets.masked(None) == ""
+
+
+def test_cli_token_is_opt_in(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(secrets, "keyring_available", lambda: False)
+    legacy = tmp_path / "token"
+    legacy.write_text("hf_legacy_token_value\n", encoding="utf-8")
+
+    token, source = secrets.get_token(legacy=legacy)
+    assert token is None
+    assert source == "none"
+
+    token, source = secrets.get_token(legacy=legacy, allow_cli_token=True)
+    assert token == "hf_legacy_token_value"
+    assert source == "huggingface"
+
+
+def test_import_cli_token(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(secrets, "keyring_available", lambda: False)
+    legacy = tmp_path / "token"
+    legacy.write_text("hf_legacy_token_value\n", encoding="utf-8")
+
+    assert secrets.import_cli_token(legacy=legacy) == "file"
+    token, source = secrets.get_token(legacy=tmp_path / "none")
+    assert token == "hf_legacy_token_value"
+    assert source == "file"
