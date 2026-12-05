@@ -40,7 +40,7 @@ def test_catalog(capsys) -> None:
     assert code == 0
     output = capsys.readouterr().out
     assert "glm-maya-s" in output
-    assert len(output.splitlines()) == 33
+    assert len(output.splitlines()) == 55
 
 
 def test_probe_json(monkeypatch, capsys) -> None:

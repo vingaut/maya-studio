@@ -15,16 +15,21 @@ from maya_studio.core.compat import (
 )
 
 
-def test_every_entry_is_mapped_or_manual() -> None:
-    manual = 0
+def test_every_entry_is_mapped() -> None:
     for entry in catalog.all_entries():
-        if entry.manual_reason:
-            manual += 1
-            with pytest.raises(UnmappedModel):
-                plan_for(entry.id)
-        else:
-            assert plan_for(entry.id).model
-    assert manual == 1
+        assert entry.manual_reason is None
+        assert plan_for(entry.id).model
+
+
+def test_unknown_model() -> None:
+    with pytest.raises(UnmappedModel):
+        plan_for("nope")
+
+
+def test_qwen4_plan() -> None:
+    plan = plan_for("qwen4-ud-q4_k_xl")
+    assert plan.model == "qwen4-ud-q4_k_xl"
+    assert plan.model_args() == ["--model", "qwen4-ud-q4_k_xl"]
 
 
 def test_gguf_q8_plan() -> None:

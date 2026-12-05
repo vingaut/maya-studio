@@ -48,6 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stop", action="store_true", help="arrête le serveur enregistré")
     parser.add_argument("--health", action="store_true", help="interroge /health")
     parser.add_argument("--config", type=Path, help="config maya-*.json à démarrer")
+    parser.add_argument("--host", help="hôte du serveur (défaut : préférences)")
+    parser.add_argument("--port", type=int, help="port du serveur (défaut : préférences)")
 
     # secrets / UI
     parser.add_argument("--import-hf-token", action="store_true", help="importe le token de `hf auth login` (explicite)")
@@ -79,6 +81,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings.set("paths.models", str(args.models))
     if args.gpus is not None:
         settings.set_gpu_selection(args.gpus)
+    if args.host is not None:
+        settings.set("server.host", args.host)
+    if args.port is not None:
+        settings.set("server.port", args.port)
 
     if args.import_hf_token:
         source = import_cli_token()
@@ -186,6 +192,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if config is None:
             print("maya-studio: aucune config maya-*.json à démarrer", file=sys.stderr)
             return 2
+        settings.set("server.host", settings.host)
+        settings.set("server.port", settings.port)
+        settings.save()
         spec = ServerSpec(
             repo=settings.repo_path,
             config=Path(config),

@@ -1,0 +1,131 @@
+"""Fenêtre principale : en-tête, onglets, workers."""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .context import AppContext
+from .pages_hardware import HardwarePage, RepoPage, ToolchainPage
+from .pages_models import InstallPage, ModelPage
+from .pages_server import ServerPage, SettingsPage
+from .widgets import Worker
+
+from ..core import catalog
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, context: AppContext):
+        super().__init__()
+        self.context = context
+        self._workers: list[Worker] = []
+
+        self.setWindowTitle("Maya Studio")
+        self.resize(1140, 780)
+
+        self.tabs = QTabWidget()
+        self.hardware = HardwarePage(self, context)
+        self.repo = RepoPage(self, context)
+        self.toolchain = ToolchainPage(self, context)
+        self.model = ModelPage(self, context)
+        self.install = InstallPage(self, context, self.model)
+        self.server = ServerPage(self, context)
+        self.settings_page = SettingsPage(self, context)
+
+        for widget, label in [
+            (self.hardware, "Matériel"),
+            (self.repo, "Dépôt"),
+            (self.toolchain, "Toolchain"),
+            (self.model, "Modèle"),
+            (self.install, "Installation"),
+            (self.server, "Serveur"),
+            (self.settings_page, "Réglages"),
+        ]:
+            self.tabs.addTab(widget, label)
+
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(14, 10, 14, 10)
+        layout.setSpacing(8)
+
+        header = QHBoxLayout()
+        title = QLabel("Maya Studio")
+        title.setObjectName("Title")
+        header.addWidget(title)
+        header.addSpacing(12)
+        self.subtitle = QLabel("Project Maya · bootstrap et lancement")
+        self.subtitle.setObjectName("Subtitle")
+        header.addWidget(self.subtitle, 1)
+        layout.addLayout(header)
+        layout.addWidget(self.tabs, 1)
+        self.setCentralWidget(container)
+
+        self.statusBar().showMessage("Prêt")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self.run_async(
+            context.refresh_startup,
+            self._started,
+            message="Détection du matériel…",
+        )
+
+    # ------------------------------------------------------------------ workers
+    def run_async(
+        self,
+        fn: Callable[[], Any],
+        on_done: Callable[[Any], None] | None = None,
+        on_error: Callable[[str], None] | None = None,
+        message: str | None = None,
+    ) -> Worker:
+        worker = Worker(fn)
+        self._workers.append(worker)
+        if on_done is not None:
+            worker.done.connect(on_done)
+        if on_error is not None:
+            worker.failed.connect(on_error)
+        worker.done.connect(lambda *_: self._cleanup(worker))
+        worker.failed.connect(lambda *_: self._cleanup(worker))
+        if message:
+            self.statusBar().showMessage(message)
+        worker.start()
+        return worker
+
+    def _cleanup(self, worker: Worker) -> None:
+        if worker in self._workers:
+            self._workers.remove(worker)
+
+    def status(self, text: str) -> None:
+        self.statusBar().showMessage(text)
+
+    # ------------------------------------------------------------------ démarrage
+    def _started(self, report: Any) -> None:
+        self.hardware.update_report(report)
+        self.model.refresh()
+        self.server.refresh_configs()
+        cuda = (report.snapshot.get("cuda") or {}).get("version") or "CUDA absent"
+        self.subtitle.setText(
+            f"{len(report.snapshot.get('gpus') or [])} GPU · {cuda} · "
+            f"{len(catalog.all_entries())} modèles"
+        )
+        self.status(
+            f"Prêt · sélection GPU {report.resolution.indices}"
+            if report.resolution.ok
+            else f"Attention : {report.resolution.error}"
+        )
+
+    def _tab_changed(self, index: int) -> None:
+        widget = self.tabs.widget(index)
+        if widget is self.server:
+            self.server.refresh_configs()
+            self.server.check_port()
+        elif widget is self.model:
+            self.model.refresh()
+        elif widget is self.repo:
+            self.repo.refresh()

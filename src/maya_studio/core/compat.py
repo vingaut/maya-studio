@@ -28,6 +28,7 @@ ENGINE_TARGETS: tuple[str, ...] = (
     "maya-hy4",
     "maya-ik2",
     "maya-ling",
+    "maya-qwen4moe",
 )
 
 

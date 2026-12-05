@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/maya-studio --start
+ExecStart=/usr/bin/maya-studio --start
 Restart=on-failure
 RestartSec=10
 

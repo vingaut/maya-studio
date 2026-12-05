@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.0.0.dev0 — 5 décembre 2026
+
+### Project Maya v1.2.0
+
+- **Qwen4-35B-A3B** (`qwen4moe`, moteur `maya-qwen4moe`) : 22 quants unsloth, ids
+  `qwen4-ud-…` acceptés par `--model` ; `--qwen4moe-quant` aussi reconnu.
+- **Qwen3.8-Flash-Next** de base (`qwen-ud-iq2_xs`) devient installable.
+- Catalogue : **55 modèles, 8 familles**. `compat.ENGINE_TARGETS` inclut `maya-qwen4moe`.
+
+### P4 — interface graphique
+
+- 7 onglets : Matériel, Dépôt, Toolchain, Modèle, Installation, Serveur, Réglages.
+- Sélection GPU par UUID (auto ou épinglée), avertissements d'ajout/retrait.
+- Découverte du dépôt `~/IA/project-maya` et des modèles `~/IA/lm_modeles` au premier lancement.
+- Modèle : 55 entrées, filtre famille/espace, contexte, commande `--setup` prévisualisée,
+  token HF (test `whoami`, enregistrement keyring, import `hf auth` explicite).
+- Installation : plan, bootstrap en worker, journal en direct, pas de démarrage implicite.
+- Serveur : config, port, `/health`, start/stop, refus si le port est déjà occupé.
+- Workers Qt pour toutes les opérations longues ; capture hors écran pour les tests.
+
+### P8 — empaquetage
+
+- onedir **177 Mo** (PySide6 inclus), `.deb` **55 Mo** (`/opt/maya-studio`, `/usr/bin`,
+  `.desktop`, service systemd utilisateur, icône).
+- Scan anti-secret du binaire et du paquet : aucun token.
+
 ## 2.0.0.dev0 — 3 décembre 2026
 
 ### P0 — Socle

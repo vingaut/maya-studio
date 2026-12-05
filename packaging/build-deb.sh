@@ -19,6 +19,7 @@ cp -a dist/maya-studio/. "$STAGE/opt/maya-studio/"
 ln -s /opt/maya-studio/maya-studio "$STAGE/usr/bin/maya-studio"
 cp packaging/maya-studio.desktop "$STAGE/usr/share/applications/"
 cp packaging/maya-studio.service "$STAGE/usr/lib/systemd/user/"
+chmod 0644 "$STAGE/usr/share/applications/maya-studio.desktop" "$STAGE/usr/lib/systemd/user/maya-studio.service"
 
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: maya-studio
@@ -32,5 +33,5 @@ Description: Bootstrap et interface de lancement pour Project Maya
  telechargement du modele, configuration, demarrage et /health.
 EOF
 
-dpkg-deb --build "$STAGE" "dist/maya-studio_${VERSION}_amd64.deb"
+dpkg-deb --root-owner-group --build "$STAGE" "dist/maya-studio_${VERSION}_amd64.deb"
 echo "Paquet : $(pwd)/dist/maya-studio_${VERSION}_amd64.deb"

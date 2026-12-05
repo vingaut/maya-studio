@@ -7,6 +7,7 @@ Aucun secret dans ce fichier : le token HF vit dans `secrets.py`.
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,33 @@ class SettingsError(Exception):
     """Le fichier de préférences est illisible ou d'un schéma trop récent."""
 
 
+def discover_repo() -> Path | None:
+    """Le dépôt Maya déjà présent sur la machine (hors mode portable/test)."""
+    if os.environ.get("MAYA_STUDIO_HOME"):
+        return None
+    for candidate in (
+        Path("~/IA/project-maya").expanduser(),
+        Path("~/project-maya").expanduser(),
+        Path("~/maya").expanduser(),
+    ):
+        if (candidate / "maya.sh").is_file() and (candidate / "VERSION").is_file():
+            return candidate
+    return None
+
+
+def discover_models() -> Path | None:
+    """Le dossier de modèles déjà présent (hors mode portable/test)."""
+    if os.environ.get("MAYA_STUDIO_HOME"):
+        return None
+    for candidate in (
+        Path("~/IA/lm_modeles").expanduser(),
+        Path("~/Maya-data/models").expanduser(),
+    ):
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
 def default_settings() -> dict[str, Any]:
     return {
         "schema_version": SCHEMA_VERSION,
@@ -29,8 +57,8 @@ def default_settings() -> dict[str, Any]:
             "channel": "stable",
         },
         "paths": {
-            "repo": str(paths.repo_dir()),
-            "models": str(paths.models_dir()),
+            "repo": str(discover_repo() or paths.repo_dir()),
+            "models": str(discover_models() or paths.models_dir()),
             "logs": str(paths.logs_dir()),
             "downloads": str(paths.downloads_dir()),
         },

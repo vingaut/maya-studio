@@ -6,7 +6,7 @@ from maya_studio.core import catalog
 
 
 def test_catalog_size() -> None:
-    assert len(catalog.all_entries()) == 33
+    assert len(catalog.all_entries()) == 55
 
 
 def test_ids_unique() -> None:
@@ -23,6 +23,7 @@ def test_families() -> None:
         "ik2": 4,
         "ling": 3,
         "qwen": 2,
+        "qwen4moe": 22,
     }
 
 
@@ -31,7 +32,7 @@ def test_sizes_positive() -> None:
 
 
 def test_installable_count() -> None:
-    assert len(catalog.installable()) == 32
+    assert len(catalog.installable()) == 55
 
 
 def test_by_id_unknown() -> None:

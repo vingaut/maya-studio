@@ -15,7 +15,12 @@ a = Analysis(
     [str(ROOT / "launcher.py")],
     pathex=[str(ROOT / "src")],
     binaries=[],
-    datas=[],  # jamais de settings.json, state.json, secrets/ ou .env
+    datas=[
+        (
+            str(ROOT / "src" / "maya_studio" / "resources" / "icon.png"),
+            "maya_studio/resources",
+        )
+    ],  # jamais de settings.json, state.json, secrets/ ou .env
     hiddenimports=collect_submodules("maya_studio"),
     hookspath=[],
     hooksconfig={},

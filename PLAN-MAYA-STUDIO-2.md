@@ -1,7 +1,7 @@
 # Maya Studio 2 — plan corrigé
 
 > **Version 2.1**, écrite le 2 décembre 2026 après vérification du dépôt réel
-> (`project-maya` : v1.1.89 en local, **v1.1.91** sur le distant) et de la machine.
+> (`project-maya` : v1.1.94 en local, **v1.2.0** sur le distant) et de la machine.
 > Remplace la v2.0, conservée dans `PLAN-MAYA-STUDIO-2.original.md`.
 > **Cible : Ubuntu 26.04 LTS** (décision du 2/12/2026).
 > **Aucun code de la v2 n'est commencé.**
@@ -12,19 +12,19 @@
 
 ## État d'avancement (3 décembre 2026)
 
-Dépôt : `~/Apps/maya-studio`, branche `main`, binaire onedir 22 Mo, **103 tests**.
+Dépôt : `~/Apps/maya-studio`, branche `main`, binaire onedir 177 Mo (PySide6), `.deb` 55 Mo, **106 tests**.
 
 | Phase | État | Livré |
 | --- | --- | --- |
-| P0 — Socle | ✅ | package, XDG, settings/state, `gpus.py` (UUID), catalogue 33, compat |
+| P0 — Socle | ✅ | package, XDG, settings/state, `gpus.py` (UUID), catalogue 55, compat |
 | P1 — Détection | ✅ | `repo.py`, `toolchain.py`, `probe.py` |
 | P2 — Bootstrap headless | ✅ | `bootstrap.py` : dry-run, reprise, faux `maya.sh` testé |
 | P3 — Serveur | ✅ | `process.py`, `server.py`, `/health`, `--start/--stop/--health` |
-| P4 — Assistant Qt | ⏳ | UI minimale seulement (matériel + sélection) |
+| P4 — Assistant Qt | ✅ | 7 onglets, workers, token opt-in, découverte dépôt/modèles |
 | P5 — Toolchain install | ⏳ | commande `pkexec` prête, non exécutée |
-| P6 — Modèles/HF | ⏳ | catalogue + token opt-in |
+| P6 — Modèles/HF | ⏳ | catalogue v1.2.0 + token opt-in ; téléchargement non lancé |
 | P7 — Mises à jour | ⏳ | `Repo.update` / `rollback` prêts |
-| P8 — Empaquetage | ⏳ | spec onedir, `build-deb.sh`, CI |
+| P8 — Empaquetage | ✅ | onedir 177 Mo, `.deb` 55 Mo, CI, scan anti-secret |
 | P9 — Finitions | ⏳ | — |
 
 Sécurité : token HF **opt-in**, scanner `security.py`, CI, binaire scanné (aucun secret).
@@ -101,7 +101,7 @@ Total **4 516 lignes**. Démarrage onefile mesuré : **3,6 s**, RSS 217 Mo. Aucu
 | Élément | Valeur |
 | --- | --- |
 | Remote | `https://github.com/mw00/project-maya.git`, **public**, MIT |
-| Version locale | `v1.1.89` ; **distant : v1.1.90, v1.1.91** |
+| Version locale | `v1.1.94` ; **distant : v1.2.0** |
 | Historique | 1 545 commits, 1 892 fichiers suivis |
 | Clone blobless | **2,2 Mo** de `.git` ; **82 Mo** après checkout ; `git fsck` OK ; ~4 s |
 | `.git` après checkout | 29 Mo |
@@ -605,7 +605,7 @@ Estimation (ordre de grandeur) : 20–60 min sur un 16 cœurs, davantage sur un 
 ### 9.1 Catalogue
 
 - source : `tools/maya_quants.py` + `maya.py:MODELS` + `docs/MODELS.md` ;
-- 33 entrées v1, 7 familles ; embarquer, rafraîchir après chaque mise à jour ;
+- 55 entrées, 8 familles (v1.2.0 : Qwen4-35B-A3B) ; embarquer, rafraîchir après chaque mise à jour ;
 - filtrer par matériel, laisser « afficher tout ».
 
 ### 9.2 Mapping catalogue → CLI (obligatoire)
@@ -624,7 +624,7 @@ Estimation (ordre de grandeur) : 20–60 min sur un 16 cœurs, davantage sur un 
 | `ling-3.2-air-maya-s` | `ling-3.2-air-maya-s` | — |
 | `cyber-frost` | `cyber-frost` | — |
 
-Règle : `compat.py` refuse toute entrée sans mapping ; test unitaire sur les 33.
+Règle : `compat.py` refuse toute entrée sans mapping ; test unitaire sur les 55.
 
 ### 9.3 Token HF
 

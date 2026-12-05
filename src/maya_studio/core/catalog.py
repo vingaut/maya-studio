@@ -54,6 +54,7 @@ FAMILIES: dict[str, str] = {
     "ik2": "Inkling 2",
     "ling": "Ling-3.2-air",
     "qwen": "Qwen-3.8-Flash-Next",
+    "qwen4moe": "Qwen4-35B-A3B",
 }
 
 
@@ -81,6 +82,46 @@ def _e(
         quant_value=quant_value,
         manual_reason=manual_reason,
     )
+
+
+# Qwen4-35B-A3B (v1.2.0) : unsloth's GGUF quants, ids `qwen4-<quant>` acceptés par --model.
+QWEN4_SIZES: tuple[tuple[str, str, float], ...] = (
+    ("ud-iq1_s", "UD-IQ1_S", 21.3),
+    ("ud-iq1_m", "UD-IQ1_M", 22.3),
+    ("ud-iq2_xxs", "UD-IQ2_XXS", 23.4),
+    ("ud-iq2_xs", "UD-IQ2_XS", 24.5),
+    ("ud-iq2_s", "UD-IQ2_S", 25.5),
+    ("ud-iq2_m", "UD-IQ2_M", 26.6),
+    ("ud-q2_k_xl", "UD-Q2_K_XL", 27.7),
+    ("ud-iq3_xxs", "UD-IQ3_XXS", 28.7),
+    ("ud-iq3_s", "UD-IQ3_S", 29.8),
+    ("ud-q3_k_xl", "UD-Q3_K_XL", 30.9),
+    ("ud-iq4_xs", "UD-IQ4_XS", 32.0),
+    ("ud-iq4_nl", "UD-IQ4_NL", 33.1),
+    ("ud-q4_k_s", "UD-Q4_K_S", 34.2),
+    ("ud-q4_k_m", "UD-Q4_K_M", 35.2),
+    ("ud-q4_k_xl", "UD-Q4_K_XL", 36.2),
+    ("ud-q5_k_s", "UD-Q5_K_S", 41.3),
+    ("ud-q5_k_m", "UD-Q5_K_M", 42.4),
+    ("ud-q5_k_xl", "UD-Q5_K_XL", 43.2),
+    ("ud-q6_k", "UD-Q6_K", 50.9),
+    ("ud-q6_k_xl", "UD-Q6_K_XL", 52.2),
+    ("q8_0", "Q8_0", 60.0),
+    ("ud-q8_k_xl", "UD-Q8_K_XL", 62.3),
+)
+
+QWEN4_ENTRIES: tuple[CatalogEntry, ...] = tuple(
+    _e(
+        f"qwen4-{key}",
+        "qwen4moe",
+        f"Qwen4-35B-A3B · {name}",
+        size,
+        "unsloth · aperçu (NVIDIA/AMD)",
+        "unsloth/Qwen4-35B-A3B-GGUF",
+        maya_model=f"qwen4-{key}",
+    )
+    for key, name, size in QWEN4_SIZES
+)
 
 
 ENTRIES: tuple[CatalogEntry, ...] = (
@@ -169,8 +210,8 @@ ENTRIES: tuple[CatalogEntry, ...] = (
     _e("cyber-frost", "qwen", "CYBER-FROST-3.8-PS (Q5_K_M)", 112.5,
        "Fine-tune cybersécurité, vision", maya_model="cyber-frost"),
     _e("qwen-ud-iq2_xs", "qwen", "Qwen3.8-Flash-Next · UD-IQ2_XS", 78.0,
-       "Le modèle de base, plus petit", "unsloth/Qwen3.8-Flash-Next-GGUF",
-       manual_reason="pas d'id --model pour le modèle de base : utiliser --model-dir"),
+       "Le modèle de base, plus petit", "unsloth/Qwen3.8-Flash-Next-GGUF"),
+    *QWEN4_ENTRIES,
 )
 
 _BY_ID: dict[str, CatalogEntry] = {entry.id: entry for entry in ENTRIES}

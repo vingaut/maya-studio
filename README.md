@@ -6,9 +6,13 @@ Maya Studio installe, configure et lance Maya sur une machine Ubuntu : détectio
 clone du dépôt, toolchain CUDA, choix et téléchargement du modèle, écriture de la config,
 démarrage du serveur et vérification de `/health`.
 
-> **État : P0 à P3.** Le noyau, la détection matérielle dynamique, le dépôt, la toolchain, la
-> sonde `--check`, le bootstrap headless et le serveur (`/health`, start/stop) sont en place et
-> testés. L'assistant graphique complet (P4) et l'auto-update signé (P7) restent à faire.
+![Maya Studio — onglet Matériel](docs/screenshot.png)
+
+> **État : P0 à P4, P8 partiel.** Le noyau, la détection matérielle dynamique, le dépôt, la
+> toolchain, la sonde `--check`, le bootstrap headless, le serveur (`/health`, start/stop) et
+> l'interface graphique (7 onglets) sont en place et testés. Le binaire onedir (177 Mo) et le
+> `.deb` (55 Mo) sont construits et scannés. L'auto-update signé (P7) et les finitions (P9)
+> restent à faire.
 
 ## Le principe qui compte : les GPU ne sont pas figés
 
@@ -110,9 +114,20 @@ le bootstrap avec un faux `maya.sh`, le serveur (`/health`), et l'absence de sec
 ## Empaquetage
 
 ```bash
-./packaging/build-onedir.sh     # dist/maya-studio/ + scan anti-secret
-./packaging/build-deb.sh        # dist/maya-studio_<version>_amd64.deb
+./packaging/build-onedir.sh     # dist/maya-studio/ (177 Mo) + scan anti-secret
+./packaging/build-deb.sh        # dist/maya-studio_<version>_amd64.deb (55 Mo)
 ```
+
+Le `.deb` installe `/opt/maya-studio`, `/usr/bin/maya-studio`, le `.desktop` et le service
+systemd utilisateur. L'icône est embarquée ; aucun fichier de configuration n'est copié.
+
+## Interface
+
+Sept onglets : **Matériel** (GPU par UUID, sélection auto ou épinglée), **Dépôt** (adoption,
+clone, fetch, mise à jour, rollback), **Toolchain** (paquets, CUDA/driver, `pkexec`),
+**Modèle** (55 modèles, filtre famille/espace, contexte, token HF), **Installation** (plan,
+bootstrap, journal), **Serveur** (config, port, `/health`, start/stop, garde-fou port occupé),
+**Réglages** (chemins, port, rapport).
 
 ## Arborescence
 
@@ -128,7 +143,7 @@ src/maya_studio/
 │   ├── settings.py   settings.json, schéma, migration
 │   ├── state.py      machine à états, snapshot matériel
 │   ├── startup.py    détection + diff + résolution à chaque démarrage
-│   ├── catalog.py    33 modèles, 7 familles
+│   ├── catalog.py    55 modèles, 8 familles (v1.2.0)
 │   ├── compat.py     catalogue → CLI Maya, détection de drapeaux
 │   ├── repo.py       clone, adoption, fetch/checkout, rollback
 │   ├── toolchain.py  paquets, CUDA/driver, installation pkexec

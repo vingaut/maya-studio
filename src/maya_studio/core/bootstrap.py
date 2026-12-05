@@ -139,6 +139,7 @@ def run(
     state: State,
     startup: StartupReport,
     on_event: EventFn | None = None,
+    on_line: Callable[[str], None] | None = None,
     runner: Runner = run,
     process_factory: Callable[..., Process] = Process,
     server_factory: Callable[..., Server] = Server,
@@ -211,7 +212,7 @@ def run(
         startup.resolution.indices,
         options.extra,
     )
-    process = process_factory(command, cwd=repo.path)
+    process = process_factory(command, cwd=repo.path, on_line=on_line)
     process.start()
     try:
         code = process.wait(timeout=options.timeout)
