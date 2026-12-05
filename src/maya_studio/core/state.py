@@ -20,6 +20,7 @@ STEPS: tuple[str, ...] = (
     "HARDWARE_CHECKED",
     "REPO_READY",
     "TOOLCHAIN_READY",
+    "NEEDS_REBOOT",
     "MODEL_READY",
     "BUILT",
     "READY",
@@ -100,6 +101,10 @@ class State:
     @property
     def ready(self) -> bool:
         return self.step == "READY"
+
+    @property
+    def needs_reboot(self) -> bool:
+        return self.step == "NEEDS_REBOOT"
 
     @property
     def last_error(self) -> str | None:

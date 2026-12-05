@@ -68,3 +68,12 @@ def test_permissions() -> None:
     state = State.load()
     state.save()
     assert stat.S_IMODE(os.stat(state.path).st_mode) == 0o600
+
+
+def test_needs_reboot_step() -> None:
+    state = State.load()
+    state.regress("NEEDS_REBOOT", "driver installé")
+    reloaded = State.load()
+    assert reloaded.step == "NEEDS_REBOOT"
+    assert reloaded.needs_reboot
+    assert reloaded.last_error == "driver installé"

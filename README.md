@@ -62,9 +62,13 @@ maya-studio --startup          # détecte, compare au dernier état, enregistre
 maya-studio --status
 
 # Toolchain
-maya-studio --toolchain        # paquets, CUDA, driver, CUDA recommandé
-maya-studio --toolchain --install-packages --dry-run
-maya-studio --toolchain --install-packages   # pkexec apt-get
+maya-studio --toolchain        # paquets, CUDA, driver, corrections proposées
+maya-studio --toolchain --fix packages --dry-run
+maya-studio --toolchain --fix packages        # pkexec apt-get
+maya-studio --toolchain --fix cuda            # dépôt NVIDIA + cuda-toolkit
+maya-studio --toolchain --fix driver          # ubuntu-drivers, redémarrage requis
+maya-studio --toolchain --fix memlock         # limits.d, reconnexion requise
+maya-studio --toolchain --fix oomd            # arrêt (non persistant)
 
 # Dépôt et sonde
 maya-studio --probe --repo ~/IA/project-maya

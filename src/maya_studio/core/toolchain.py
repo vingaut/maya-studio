@@ -1,13 +1,16 @@
-"""Détection et installation de la toolchain (paquets, CUDA, driver)."""
+"""Détection et installation de la toolchain (paquets, CUDA, driver, limits, oomd)."""
 
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass
-from typing import Any
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Iterable
 
 from . import hardware
 from .exec import Runner, run
+from .process import Process
 
 PACKAGES: tuple[str, ...] = (
     "git",
@@ -34,7 +37,17 @@ CUDA_MIN_DRIVER: dict[str, tuple[int, int, int]] = {
     "12.2": (535, 54, 3),
 }
 
+LIMITS_PATH = "/etc/security/limits.d/99-maya.conf"
+LIMITS_TEXT = (
+    "# Maya Studio — memlock pour l'Engram de DeepSeek\n"
+    "*    soft    memlock    unlimited\n"
+    "*    hard    memlock    unlimited\n"
+)
 
+CUDA_KEYRING = "/tmp/cuda-keyring_1.1-1_all.deb"
+
+
+# --------------------------------------------------------------------------- versions
 def parse_version(text: str | None) -> tuple[int, int, int]:
     if not text:
         return (0, 0, 0)
@@ -66,6 +79,46 @@ def recommended_cuda(driver: str | None) -> str | None:
     return None
 
 
+def os_release(path: Path = Path("/etc/os-release")) -> dict[str, str]:
+    values: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, _, value = line.partition("=")
+                values[key.strip()] = value.strip().strip('"')
+    except OSError:
+        pass
+    return values
+
+
+def cuda_repo_slug(distro: str | None = None) -> str:
+    version = distro or os_release().get("VERSION_ID", "")
+    digits = "".join(ch for ch in version if ch.isdigit())[:4]
+    return f"ubuntu{digits}" if digits else "ubuntu2404"
+
+
+def cuda_toolkit_package(version: str) -> str:
+    return "cuda-toolkit-" + version.replace(".", "-")
+
+
+def cuda_commands(
+    version: str, distro: str | None = None, keyring: str = CUDA_KEYRING
+) -> list[tuple[str, ...]]:
+    """Les commandes d'installation du toolkit, dépôt NVIDIA inclus."""
+    slug = cuda_repo_slug(distro)
+    url = (
+        "https://developer.download.nvidia.com/compute/cuda/repos/"
+        f"{slug}/x86_64/cuda-keyring_1.1-1_all.deb"
+    )
+    return [
+        ("curl", "-fsSL", url, "-o", keyring),
+        ("pkexec", "dpkg", "-i", keyring),
+        ("pkexec", "apt-get", "update"),
+        ("pkexec", "apt-get", "install", "-y", cuda_toolkit_package(version)),
+    ]
+
+
+# --------------------------------------------------------------------------- paquets / driver
 def package_installed(name: str, runner: Runner = run) -> bool:
     code, out, _ = runner(["dpkg-query", "-W", "-f=${Status}", name], None)
     return code == 0 and "install ok installed" in out
@@ -80,6 +133,75 @@ def detect_driver(runner: Runner = run) -> str | None:
     return out.strip().splitlines()[0].strip() or None
 
 
+@dataclass
+class DriverPlan:
+    installed: str | None
+    recommended: str | None
+    packages: list[dict[str, Any]] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "installed": self.installed,
+            "recommended": self.recommended,
+            "packages": self.packages,
+        }
+
+
+def parse_ubuntu_drivers(text: str) -> dict[str, Any]:
+    packages: list[dict[str, Any]] = []
+    recommended = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped.lower().startswith("driver"):
+            continue
+        _, _, rest = stripped.partition(":")
+        rest = rest.strip()
+        name = rest.split(" - ", 1)[0].strip()
+        if not name:
+            continue
+        is_recommended = "recommended" in rest.lower()
+        packages.append({"name": name, "recommended": is_recommended})
+        if is_recommended and recommended is None:
+            recommended = name
+    return {"recommended": recommended, "packages": packages}
+
+
+def driver_plan(runner: Runner = run) -> DriverPlan:
+    code, out, _ = runner(["ubuntu-drivers", "devices"], None)
+    parsed = (
+        parse_ubuntu_drivers(out)
+        if code == 0
+        else {"recommended": None, "packages": []}
+    )
+    return DriverPlan(
+        installed=detect_driver(runner),
+        recommended=parsed["recommended"],
+        packages=parsed["packages"],
+    )
+
+
+def driver_install_command(package: str) -> list[str]:
+    return ["pkexec", "ubuntu-drivers", "install", package]
+
+
+# --------------------------------------------------------------------------- limits / oomd
+def limits_temp_file() -> Path:
+    path = Path(tempfile.gettempdir()) / "maya-studio-99-limits.conf"
+    path.write_text(LIMITS_TEXT, encoding="utf-8")
+    path.chmod(0o600)
+    return path
+
+
+def limits_command(path: Path | None = None) -> list[str]:
+    source = path or limits_temp_file()
+    return ["pkexec", "install", "-m", "0644", str(source), LIMITS_PATH]
+
+
+def oomd_stop_command() -> list[str]:
+    return ["pkexec", "systemctl", "stop", "systemd-oomd"]
+
+
+# --------------------------------------------------------------------------- rapport
 @dataclass
 class ToolchainReport:
     packages: dict[str, bool]
@@ -175,3 +297,138 @@ def install(
     if dry_run:
         return 0, " ".join(command), ""
     return runner(command, None)
+
+
+# --------------------------------------------------------------------------- corrections
+@dataclass(frozen=True)
+class Fix:
+    key: str
+    title: str
+    detail: str
+    commands: tuple[tuple[str, ...], ...]
+    requires_reboot: bool = False
+    requires_relogin: bool = False
+    optional: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "key": self.key,
+            "title": self.title,
+            "detail": self.detail,
+            "commands": [list(command) for command in self.commands],
+            "requires_reboot": self.requires_reboot,
+            "requires_relogin": self.requires_relogin,
+            "optional": self.optional,
+        }
+
+
+def plan_fixes(
+    report: ToolchainReport,
+    driver: DriverPlan | None = None,
+    memlock: dict[str, Any] | None = None,
+    oomd: str | None = None,
+    distro: str | None = None,
+) -> list[Fix]:
+    fixes: list[Fix] = []
+
+    if report.missing:
+        fixes.append(
+            Fix(
+                "packages",
+                "Paquets système",
+                ", ".join(report.missing),
+                (tuple(install_command(report.missing)),),
+            )
+        )
+
+    cuda = report.cuda or {}
+    if not cuda.get("found"):
+        version = report.recommended_cuda or "13.1"
+        fixes.append(
+            Fix(
+                "cuda",
+                f"CUDA toolkit {version}",
+                f"dépôt NVIDIA {cuda_repo_slug(distro)} + apt",
+                tuple(cuda_commands(version, distro=distro)),
+            )
+        )
+
+    driver = driver or driver_plan()
+    if not report.driver or not report.driver_ok:
+        if driver.recommended:
+            fixes.append(
+                Fix(
+                    "driver",
+                    f"Driver {driver.recommended}",
+                    "ubuntu-drivers install",
+                    (tuple(driver_install_command(driver.recommended)),),
+                    requires_reboot=True,
+                )
+            )
+        else:
+            fixes.append(
+                Fix(
+                    "driver",
+                    "Driver NVIDIA",
+                    "aucun paquet recommandé par ubuntu-drivers",
+                    (),
+                    requires_reboot=True,
+                )
+            )
+
+    memlock = memlock if memlock is not None else hardware.detect_memlock()
+    if not memlock.get("unlimited"):
+        fixes.append(
+            Fix(
+                "memlock",
+                "memlock illimité",
+                f"écrit {LIMITS_PATH}",
+                (tuple(limits_command()),),
+                requires_relogin=True,
+            )
+        )
+
+    oomd = oomd if oomd is not None else hardware.detect_oomd()
+    if oomd == "active":
+        fixes.append(
+            Fix(
+                "oomd",
+                "systemd-oomd actif",
+                "peut tuer un chargement de 500 Go ; arrêt non persistant",
+                (tuple(oomd_stop_command()),),
+                optional=True,
+            )
+        )
+
+    return fixes
+
+
+def run_stream(
+    command: Iterable[str],
+    on_line: Callable[[str], None] | None = None,
+    timeout: float = 3600.0,
+) -> tuple[int, list[str]]:
+    """Exécute une commande en streamant sa sortie (pkexec inclus)."""
+    process = Process(command, on_line=on_line).start()
+    try:
+        code = process.wait(timeout=timeout)
+    except BaseException:
+        process.stop(timeout=10)
+        raise
+    return int(code or 0), process.lines
+
+
+def apply_fix(
+    fix: Fix,
+    on_line: Callable[[str], None] | None = None,
+    timeout: float = 3600.0,
+) -> tuple[int, list[str]]:
+    lines: list[str] = []
+    for command in fix.commands:
+        if on_line is not None:
+            on_line("> " + " ".join(command))
+        code, output = run_stream(command, on_line=on_line, timeout=timeout)
+        lines.extend(output)
+        if code != 0:
+            return code, lines
+    return 0, lines

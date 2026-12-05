@@ -47,9 +47,12 @@ def run(settings: Any = None, state: Any = None, screenshot: Any = None) -> int:
                 pass
 
         def _capture() -> None:
+            if window.busy():
+                QTimer.singleShot(400, _capture)
+                return
             window.grab().save(str(screenshot))
             app.quit()
 
-        QTimer.singleShot(2500, _capture)
+        QTimer.singleShot(2000, _capture)
 
     return app.exec()

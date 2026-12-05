@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -397,4 +397,160 @@ class ToolchainPage(QWidget):
         code, out, err = result
         self.log.append_lines((out or err or "").splitlines())
         self.window.status(f"apt terminé (code {code})")
+        self.refresh()
+class ToolchainPage(QWidget):
+    lineReceived = Signal(str)
+
+    def __init__(self, window: Any, context: Any):
+        super().__init__()
+        self.window = window
+        self.context = context
+        self.report = None
+        self.fixes_list = []
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+
+        self.badge = Badge("…")
+        layout.addWidget(self.badge)
+        self.summary = QLabel("")
+        self.summary.setWordWrap(True)
+        self.summary.setObjectName("Subtitle")
+        layout.addWidget(self.summary)
+
+        self.table = QTableWidget(0, 2)
+        self.table.setHorizontalHeaderLabels(["Paquet", "État"])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        layout.addWidget(self.table, 1)
+
+        fixes_label = QLabel("Corrections")
+        fixes_label.setObjectName("Section")
+        layout.addWidget(fixes_label)
+        self.fixes = QTableWidget(0, 3)
+        self.fixes.setHorizontalHeaderLabels(["Correction", "Détail", "Action"])
+        self.fixes.verticalHeader().setVisible(False)
+        self.fixes.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.fixes.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.fixes.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.fixes.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        layout.addWidget(self.fixes, 1)
+
+        actions = QHBoxLayout()
+        actions.addWidget(button("Revérifier", self.refresh))
+        actions.addWidget(button("Voir les commandes", self._commands))
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        self.log = LogView()
+        self.lineReceived.connect(self.log.append_line)
+        layout.addWidget(self.log)
+        self.refresh()
+
+    def _detect(self):
+        report = self.context.refresh_toolchain()
+        return report, toolchain.plan_fixes(report)
+
+    def refresh(self) -> None:
+        self.window.run_async(
+            self._detect,
+            self._show,
+            self._error,
+            message="Détection de la toolchain…",
+        )
+
+    def _show(self, result) -> None:
+        report, fixes = result
+        self.report = report
+        self.fixes_list = fixes
+        self.badge.set_state(
+            "ok" if report.ok else "warn", "complète" if report.ok else "incomplète"
+        )
+        cuda = report.cuda or {}
+        self.summary.setText(
+            f"CUDA {cuda.get('version') or 'absent'} · driver {report.driver or 'absent'} · "
+            f"CUDA recommandé {report.recommended_cuda or '—'} · "
+            f"pkexec {'oui' if report.pkexec else 'non'}"
+        )
+        self.table.setRowCount(len(toolchain.PACKAGES))
+        for row, name in enumerate(toolchain.PACKAGES):
+            installed = report.packages.get(name, False)
+            self.table.setItem(row, 0, QTableWidgetItem(name))
+            item = QTableWidgetItem("installé" if installed else "manquant")
+            item.setForeground(QColor("#34d399" if installed else "#f87171"))
+            self.table.setItem(row, 1, item)
+
+        self.fixes.setRowCount(len(fixes))
+        for row, fix in enumerate(fixes):
+            self.fixes.setItem(row, 0, QTableWidgetItem(fix.title))
+            detail = fix.detail
+            if fix.requires_reboot:
+                detail += " · redémarrage"
+            if fix.requires_relogin:
+                detail += " · reconnexion"
+            if fix.optional:
+                detail += " · optionnel"
+            self.fixes.setItem(row, 1, QTableWidgetItem(detail))
+            self.fixes.setCellWidget(row, 2, button("Appliquer", lambda f=fix: self._apply(f)))
+        if not fixes:
+            self.fixes.setRowCount(1)
+            self.fixes.setSpan(0, 0, 1, 3)
+            self.fixes.setItem(0, 0, QTableWidgetItem("Aucune correction nécessaire."))
+
+        self.log.append_lines(report.warnings)
+
+    def _error(self, error: str) -> None:
+        self.log.append_line(f"✗ {error}")
+        show_warning(self, "Toolchain", error)
+
+    def _commands(self) -> None:
+        if not self.report:
+            return
+        if not self.fixes_list:
+            show_info(self, "Commandes", "Aucune correction nécessaire.")
+            return
+        text = "\n\n".join(
+            f"{fix.key} :\n" + "\n".join(" ".join(command) for command in fix.commands)
+            for fix in self.fixes_list
+        )
+        show_info(self, "Commandes", text[:3000])
+
+    def _apply(self, fix) -> None:
+        if not fix.commands:
+            show_info(self, fix.title, "Aucune commande automatique : " + fix.detail)
+            return
+        commands = "\n".join(" ".join(command) for command in fix.commands)
+        note = ""
+        if fix.requires_reboot:
+            note = "\n\nUn redémarrage sera nécessaire."
+        if fix.requires_relogin:
+            note = "\n\nUne reconnexion sera nécessaire."
+        if not confirm(self, fix.title, f"Exécuter :\n\n{commands}{note}"):
+            return
+        self.window.run_async(
+            lambda: toolchain.apply_fix(fix, on_line=self.lineReceived.emit),
+            lambda result: self._applied(fix, result),
+            self._error,
+            message=f"{fix.title}…",
+        )
+
+    def _applied(self, fix, result) -> None:
+        code, lines = result
+        self.log.append_lines(lines[-100:])
+        if code != 0:
+            show_warning(self, fix.title, f"Échec (code {code}). Voir le journal.")
+            return
+        if fix.requires_reboot:
+            self.context.state.regress("NEEDS_REBOOT", "redémarrage requis")
+            show_warning(
+                self,
+                "Redémarrage",
+                "Installation terminée. Redémarrez la machine, puis relancez Maya Studio.",
+            )
+        elif fix.requires_relogin:
+            show_info(
+                self,
+                "Reconnexion",
+                "limits.d prend effet à la prochaine session.",
+            )
         self.refresh()

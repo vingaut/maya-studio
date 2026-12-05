@@ -101,8 +101,29 @@ class MainWindow(QMainWindow):
         if worker in self._workers:
             self._workers.remove(worker)
 
+    def busy(self) -> bool:
+        return any(worker.isRunning() for worker in self._workers)
+
     def status(self, text: str) -> None:
         self.statusBar().showMessage(text)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 - API Qt
+        if self.busy():
+            from PySide6.QtWidgets import QMessageBox
+
+            answer = QMessageBox.question(
+                self,
+                "Opération en cours",
+                "Une opération est encore en cours. Quitter quand même ?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                event.ignore()
+                return
+        for worker in list(self._workers):
+            worker.wait(1500)
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------ démarrage
     def _started(self, report: Any) -> None:

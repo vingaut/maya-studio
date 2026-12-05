@@ -21,7 +21,7 @@ Dépôt : `~/Apps/maya-studio`, branche `main`, binaire onedir 177 Mo (PySide6),
 | P2 — Bootstrap headless | ✅ | `bootstrap.py` : dry-run, reprise, faux `maya.sh` testé |
 | P3 — Serveur | ✅ | `process.py`, `server.py`, `/health`, `--start/--stop/--health` |
 | P4 — Assistant Qt | ✅ | 7 onglets, workers, token opt-in, découverte dépôt/modèles |
-| P5 — Toolchain install | ⏳ | commande `pkexec` prête, non exécutée |
+| P5 — Toolchain install | ✅ | corrections packages/CUDA/driver/limits/oomd, `pkexec` en streaming, dry-run |
 | P6 — Modèles/HF | ⏳ | catalogue v1.2.0 + token opt-in ; téléchargement non lancé |
 | P7 — Mises à jour | ⏳ | `Repo.update` / `rollback` prêts |
 | P8 — Empaquetage | ✅ | onedir 177 Mo, `.deb` 55 Mo, CI, scan anti-secret |
@@ -541,6 +541,14 @@ cuda-toolkit-13-1           (dépôt NVIDIA ubuntu2604)
   `pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y <liste>` ;
 - journaliser la sortie ; ne jamais installer sans afficher la commande ;
 - `pkexec` exige un agent polkit graphique (présent sous GNOME ; **échoue en SSH**) : le dire.
+
+### 8.2.1 Application des corrections (P5)
+
+`maya-studio --toolchain` liste les corrections ; `--fix <clé> [--dry-run]` les applique :
+`packages` (apt), `cuda` (dépôt NVIDIA + toolkit), `driver` (`ubuntu-drivers`, **redémarrage**
+→ état `NEEDS_REBOOT`), `memlock` (`/etc/security/limits.d/99-maya.conf`, **reconnexion**),
+`oomd` (arrêt, optionnel et non persistant). Les commandes exactes sont affichées avant
+exécution ; `pkexec` ouvre le dialogue polkit.
 
 ### 8.3 CUDA et driver : la matrice
 

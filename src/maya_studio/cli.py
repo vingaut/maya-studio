@@ -32,6 +32,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--status", action="store_true", help="état courant et changements matériels")
     parser.add_argument("--toolchain", action="store_true", help="paquets, CUDA et driver")
     parser.add_argument("--install-packages", action="store_true", help="installe les paquets manquants (apt)")
+    parser.add_argument(
+        "--fix",
+        action="append",
+        choices=["packages", "cuda", "driver", "memlock", "oomd"],
+        help="applique une correction de toolchain (répétable ; voir --toolchain)",
+    )
     parser.add_argument("--probe", action="store_true", help="exécute maya.sh --check et lit le verdict")
     parser.add_argument("--report", nargs="?", const="maya-report.zip", metavar="ZIP", help="rapport de diagnostic expurgé")
     parser.add_argument("--catalog", action="store_true", help="liste les modèles du catalogue")
@@ -105,6 +111,43 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.toolchain:
         report = toolchain.detect()
+        fixes = toolchain.plan_fixes(report)
+
+        if args.fix:
+            selected = [fix for fix in fixes if fix.key in args.fix]
+            if not selected:
+                print(
+                    "aucune correction correspondante (voir --toolchain)",
+                    file=sys.stderr,
+                )
+                return 0
+            if args.dry_run:
+                for fix in selected:
+                    print(f"{fix.key} : {fix.title}")
+                    for command in fix.commands:
+                        print("  " + " ".join(command))
+                return 0
+            for fix in selected:
+                print(f"== {fix.title} ==")
+                code, _lines = toolchain.apply_fix(fix, on_line=print)
+                if code != 0:
+                    print(f"échec (code {code})", file=sys.stderr)
+                    return 1
+                if fix.requires_reboot:
+                    state.regress(
+                        "NEEDS_REBOOT",
+                        "redémarrage requis après installation du driver",
+                    )
+                    print("Redémarrage requis.")
+                elif fix.requires_relogin:
+                    print("Reconnectez-vous pour que limits.d prenne effet.")
+            report = toolchain.detect()
+            if args.json:
+                _print_json(report.as_dict())
+            else:
+                _print_toolchain(report)
+            return 0 if report.ok else 1
+
         if args.install_packages:
             if not report.missing:
                 print("toolchain complète : rien à installer")
@@ -116,9 +159,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(err, file=sys.stderr)
             return 0 if code == 0 else 1
         if args.json:
-            _print_json(report.as_dict())
+            payload = report.as_dict()
+            payload["fixes"] = [fix.as_dict() for fix in fixes]
+            _print_json(payload)
         else:
             _print_toolchain(report)
+            if fixes:
+                print("\nCorrections proposées :")
+                for fix in fixes:
+                    tag = " (optionnel)" if fix.optional else ""
+                    print(f"  {fix.key:9} {fix.title}{tag} — {fix.detail}")
+                print(
+                    "\nAppliquer : maya-studio --toolchain --fix <clé> [--dry-run]"
+                )
         return 0 if report.ok else 1
 
     if args.probe:

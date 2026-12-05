@@ -20,6 +20,16 @@
 - Serveur : config, port, `/health`, start/stop, refus si le port est déjà occupé.
 - Workers Qt pour toutes les opérations longues ; capture hors écran pour les tests.
 
+### P5 — toolchain
+
+- Plan de corrections : `packages`, `cuda`, `driver`, `memlock`, `oomd`.
+- `--fix <clé> [--dry-run]` ; `pkexec` en streaming (sortie dans le journal).
+- CUDA : `cuda-keyring` du dépôt `ubuntu<version>` + `cuda-toolkit-X-Y`.
+- Driver : `ubuntu-drivers devices` parsé, paquet recommandé, état `NEEDS_REBOOT`.
+- `limits.d/99-maya.conf` (memlock) avec reconnexion ; `systemd-oomd` arrêt optionnel.
+- UI : tableau « Corrections » avec bouton *Appliquer* par correction.
+- Fermeture/capture : attente des workers Qt pour éviter un `abort`.
+
 ### P8 — empaquetage
 
 - onedir **177 Mo** (PySide6 inclus), `.deb` **55 Mo** (`/opt/maya-studio`, `/usr/bin`,
