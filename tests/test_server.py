@@ -65,3 +65,20 @@ def test_stop_pid() -> None:
     assert process.pid is not None
     assert server.stop_pid(process.pid, timeout=2)
     assert not process.is_running()
+
+
+def test_chat_url_is_the_root() -> None:
+    """Le chat est à `/` : Maya imprime `ready: …/v1`, mais /v1 est l'API, pas la page web."""
+    url = server.chat_url("127.0.0.1", 8080)
+    assert url == "http://127.0.0.1:8080/"
+    assert not url.rstrip("/").endswith("/v1")
+
+
+def test_api_url_is_v1() -> None:
+    assert server.api_url("127.0.0.1", 8080) == "http://127.0.0.1:8080/v1"
+
+
+def test_urls_use_loopback_for_a_wildcard_or_empty_host() -> None:
+    assert server.chat_url("0.0.0.0", 8081) == "http://127.0.0.1:8081/"
+    assert server.api_url("::", 8081) == "http://127.0.0.1:8081/v1"
+    assert server.chat_url("", 8081) == "http://127.0.0.1:8081/"

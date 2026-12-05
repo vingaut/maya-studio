@@ -116,7 +116,9 @@ QWEN4_ENTRIES: tuple[CatalogEntry, ...] = tuple(
         "qwen4moe",
         f"Qwen4-35B-A3B · {name}",
         size,
-        "unsloth · aperçu (NVIDIA/AMD)",
+        "unsloth · quant par défaut du setup"
+        if key == "ud-q4_k_xl"
+        else "unsloth · lu en place par maya-qwen4moe",
         "unsloth/Qwen4-35B-A3B-GGUF",
         maya_model=f"qwen4-{key}",
     )

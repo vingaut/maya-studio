@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.2.0 — 2026-12-05
+
+- **Chat et API séparés dans l'interface** : le bouton « Ouvrir le chat » ouvre la racine du
+  serveur (`http://…:port/`), jamais `/v1`. L'URL API (`/v1`) est affichée à côté et copiable.
+  Corrige la page d'erreur quand Maya imprime `ready: http://…:8080/v1` au démarrage.
+- **Mesure et calibration accessibles depuis l'onglet Serveur** : boutons « Mesurer » et
+  « Calibrer… » sur la config choisie ; ils ouvrent l'onglet Calibration avec la bonne config.
+- **Qwen4-35B-A3B** : bouton de filtre « Qwen4 » dans le catalogue, recherche par nom, compteur
+  de résultats et bouton « Installer ce modèle… ». Les 22 quants unsloth restent tous offerts ;
+  UD-Q4_K_XL (le défaut du setup) est signalé.
+- **Réglage manuel Qwen4 corrigé** : le tableau écrit les drapeaux du moteur (`--kv`,
+  `--reserve-gb`, `--gpus`, `--drafting`, `--cpu-threads`, `--prefill-chunk`) au lieu des
+  drapeaux du setup (`--qwen4moe-kv`, `--qwen4moe-mtp`). Hy4, Inkling 2 et Qwen4 affichent
+  « mesure seule » : la calibration automatique y est désactivée proprement.
+- **Réglages** : suppression d'une classe `SettingsPage` dupliquée (la première était morte).
+- Raccourcis et installation : `~/.local/bin/maya-studio` et le menu applications pointent vers
+  la version installée, plus vers l'ancienne interface v1.
+
 ## 2.1.0 — 2026-12-05
 
 - **Calibration par moteur** : mesure (`--bench`) et trois modes de réglage — manuel, assisté,

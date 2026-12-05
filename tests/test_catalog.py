@@ -38,3 +38,18 @@ def test_installable_count() -> None:
 def test_by_id_unknown() -> None:
     with pytest.raises(KeyError):
         catalog.by_id("nope")
+
+
+def test_qwen4_default_quant_is_listed() -> None:
+    entry = catalog.by_id("qwen4-ud-q4_k_xl")
+    assert entry.family == "qwen4moe"
+    assert entry.maya_model == "qwen4-ud-q4_k_xl"
+    assert entry.repo == "unsloth/Qwen4-35B-A3B-GGUF"
+    assert "défaut" in entry.note
+
+
+def test_qwen4_quants_are_all_installable() -> None:
+    entries = catalog.for_family("qwen4moe")
+    assert len(entries) == 22
+    assert all(entry.installable for entry in entries)
+    assert {entry.id for entry in entries} >= {"qwen4-ud-iq1_s", "qwen4-q8_0"}

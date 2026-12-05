@@ -54,8 +54,9 @@ python3 -m venv .venv
 2. **Dépôt** — adopte `~/IA/project-maya` s'il existe, sinon clone le dépôt.
 3. **Toolchain** — paquets, CUDA, driver. Chaque correction affiche sa commande exacte ;
    `pkexec` demande le mot de passe administrateur.
-4. **Modèle** — 55 modèles, 8 familles. Le dossier des modèles et le token Hugging Face
-   (facultatif) se règlent ici.
+4. **Modèle** — 55 modèles, 8 familles, avec recherche et filtre « Qwen4 ». Le dossier des
+   modèles et le token Hugging Face (facultatif) se règlent ici ; « Installer ce modèle… »
+   passe le modèle choisi à l'onglet Installation.
 5. **Installation** — un seul appel `maya.sh --setup` fait le build, le téléchargement, le pack
    et la configuration.
 6. **Serveur** — choisit la config et le port, démarre, attend `/health`. Si le port est occupé,
@@ -71,8 +72,21 @@ python3 -m venv .venv
 | Modèle | catalogue, contexte, dossier des modèles, token |
 | Installation | plan, bootstrap, journal |
 | Calibration | mesure, réglage manuel, assisté, full auto |
-| Serveur | config, port, `/health`, démarrage, arrêt |
+| Serveur | config, port, `/health`, démarrage, arrêt, chat et API, mesure/calibration |
 | Réglages | chemins, port, mises à jour, rapport |
+
+### Chat et API
+
+Le serveur Maya expose **deux adresses différentes** :
+
+- la **page de chat** est à la racine, `http://127.0.0.1:8080/` — c'est ce qu'ouvre le bouton
+  « Ouvrir le chat » ;
+- l'**API OpenAI-compatible** est sous `/v1`, `http://127.0.0.1:8080/v1` — le bouton
+  « Copier l'URL API » la met dans le presse-papiers.
+
+Maya imprime `ready: http://…:8080/v1` au démarrage : c'est l'adresse de l'API, pas celle du
+chat. Ouvrir `/v1` dans un navigateur renvoie une page d'erreur ; Maya Studio ouvre donc
+toujours la racine.
 
 ## Calibration
 
@@ -86,8 +100,12 @@ Trois modes, pour chaque config et chaque moteur :
   moins 2 %, sinon restaure la configuration précédente.
 
 La mesure utilise `maya.sh --bench` (décodage et lecture de prompt). Le serveur de la config doit
-être arrêté. Hy4, Inkling 2 et Qwen4 n'ont pas de calibration automatique : la mesure reste
-disponible et le mode manuel permet de régler leurs paramètres.
+être arrêté. Les boutons « Mesurer » et « Calibrer… » sont aussi dans l'onglet **Serveur** : ils
+ouvrent l'onglet Calibration avec la config déjà sélectionnée.
+
+Hy4, Inkling 2 et Qwen4 n'ont pas de calibration automatique : la mesure reste disponible et le
+mode manuel permet de régler leurs paramètres (pour Qwen4 : `--kv`, `--reserve-gb`, `--gpus`,
+`--drafting`, `--cpu-threads`, `--prefill-chunk`).
 
 ```bash
 maya-studio --bench --config ~/IA/project-maya/maya-ds4.json

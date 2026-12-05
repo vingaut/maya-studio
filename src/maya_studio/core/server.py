@@ -36,7 +36,21 @@ def command(spec: ServerSpec) -> list[str]:
 
 
 def _connect_host(host: str) -> str:
-    return "127.0.0.1" if host in ("0.0.0.0", "::", "[::]") else host
+    return "127.0.0.1" if (host or "").strip() in ("", "0.0.0.0", "::", "[::]") else host.strip()
+
+
+def chat_url(host: str = "127.0.0.1", port: int = 8080) -> str:
+    """La page de chat de Maya : la **racine** du serveur.
+
+    Maya imprime `ready: http://…:8080/v1` au démarrage, mais `/v1` est l'API OpenAI-compatible,
+    pas la page web. Ouvrir `/v1` dans un navigateur renvoie une page d'erreur : le chat est à `/`.
+    """
+    return f"http://{_connect_host(host)}:{port}/"
+
+
+def api_url(host: str = "127.0.0.1", port: int = 8080) -> str:
+    """Le point d'entrée OpenAI-compatible (`/v1`), pour les clients API."""
+    return f"http://{_connect_host(host)}:{port}/v1"
 
 
 def health(host: str = "127.0.0.1", port: int = 8080, timeout: float = 2.0) -> dict[str, Any] | None:

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..core import diagnostics, updater
 from ..core.repo import Repo
-from ..core.server import Server, ServerSpec, health, stop_pid
+from ..core.server import Server, ServerSpec, api_url, chat_url, health, stop_pid
 from .widgets import Badge, Card, LogView, button, confirm, show_info, show_warning
 
 
@@ -46,6 +46,7 @@ class ServerPage(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel("Config :"))
         self.config = QComboBox()
+        self.config.currentIndexChanged.connect(lambda *_: self._update_buttons())
         row.addWidget(self.config, 1)
         row.addWidget(button("Rafraîchir", self.refresh_configs))
         layout.addLayout(row)
@@ -60,7 +61,8 @@ class ServerPage(QWidget):
         self.port.setValue(context.settings.port)
         row2.addWidget(self.port)
         row2.addWidget(button("Santé", self._health))
-        row2.addWidget(button("Ouvrir", self._open))
+        row2.addWidget(button("Ouvrir le chat", self._open_chat, primary=True))
+        row2.addWidget(button("Copier l'URL API", self._copy_api))
         row2.addStretch(1)
         layout.addLayout(row2)
 
@@ -69,6 +71,12 @@ class ServerPage(QWidget):
         self.url = QLabel("")
         self.url.setObjectName("Subtitle")
         layout.addWidget(self.url)
+        self.api = QLabel("")
+        self.api.setObjectName("Muted")
+        layout.addWidget(self.api)
+        self.host.textChanged.connect(lambda *_: self._update_urls())
+        self.port.valueChanged.connect(lambda *_: self._update_urls())
+        self._update_urls()
 
         row3 = QHBoxLayout()
         row3.addWidget(button("Démarrer", self._start, primary=True))
@@ -76,16 +84,50 @@ class ServerPage(QWidget):
         row3.addStretch(1)
         layout.addLayout(row3)
 
+        # Mesure et calibration de la config choisie, sans quitter l'onglet Serveur : les mêmes
+        # boutons que l'onglet Calibration, avec la config déjà sélectionnée.
+        cal_row = QHBoxLayout()
+        cal_row.addWidget(QLabel("Calibration :"))
+        self.measure_button = button("Mesurer", self._measure)
+        self.calibrate_button = button("Calibrer…", self._calibrate)
+        cal_row.addWidget(self.measure_button)
+        cal_row.addWidget(self.calibrate_button)
+        self.cal_hint = QLabel(
+            "Mesure : maya.sh --bench. Arrêtez le serveur de cette config avant de mesurer."
+        )
+        self.cal_hint.setObjectName("Muted")
+        cal_row.addWidget(self.cal_hint, 1)
+        layout.addLayout(cal_row)
+
         self.log = LogView()
         layout.addWidget(self.log, 1)
         self.refresh_configs()
 
     def refresh_configs(self) -> None:
+        self.config.blockSignals(True)
         self.config.clear()
         for path in self.context.configs():
             self.config.addItem(path.name, str(path))
         if self.config.count() == 0:
             self.config.addItem("(aucune config — lancez une installation)", None)
+        self.config.blockSignals(False)
+        self._update_buttons()
+
+    def _config_path(self) -> Path | None:
+        value = self.config.currentData()
+        return Path(value) if value else None
+
+    def _update_buttons(self) -> None:
+        has_config = self._config_path() is not None
+        for widget in (self.measure_button, self.calibrate_button):
+            widget.setEnabled(has_config)
+
+    def _update_urls(self) -> None:
+        """Les deux adresses, visibles même avant le démarrage : chat à `/`, API à `/v1`."""
+        host = self.host.text().strip() or "127.0.0.1"
+        port = self.port.value()
+        self.url.setText(f"Chat (page web) : {chat_url(host, port)}")
+        self.api.setText(f"API (clients OpenAI) : {api_url(host, port)}")
 
     def check_port(self) -> None:
         """Signale un serveur déjà présent sur le port (sans rien arrêter)."""
@@ -156,20 +198,22 @@ class ServerPage(QWidget):
         if data is None:
             self.badge.set_state("bad", "pas de réponse sur /health")
             return
-        url = f"http://{self.host.text()}:{self.port.value()}"
+        url = chat_url(self.host.text(), self.port.value())
+        api = api_url(self.host.text(), self.port.value())
         self.badge.set_state("ok", "prêt")
-        self.url.setText(url)
+        self._update_urls()
         self.context.state.ensure_step(
             "READY",
             server={
                 "port": self.port.value(),
                 "url": url,
+                "api_url": api,
                 "pid": self.server.process.pid
                 if self.server and self.server.process
                 else None,
             },
         )
-        self.window.status(f"Serveur prêt : {url}")
+        self.window.status(f"Serveur prêt — chat : {url} · API : {api}")
 
     def _failed(self, error: str) -> None:
         self.badge.set_state("bad", "échec du démarrage")
@@ -179,13 +223,13 @@ class ServerPage(QWidget):
     def _stop(self) -> None:
         if self.server and self.server.stop():
             self.badge.set_state("muted", "arrêté")
-            self.url.setText("")
+            self._update_urls()
             self.window.status("Serveur arrêté")
             return
         pid = (self.context.state.section("server") or {}).get("pid")
         if pid and stop_pid(int(pid)):
             self.badge.set_state("muted", "arrêté")
-            self.url.setText("")
+            self._update_urls()
             self.window.status("Serveur arrêté")
             return
         show_info(self, "Serveur", "Aucun serveur à arrêter.")
@@ -203,77 +247,33 @@ class ServerPage(QWidget):
         self.badge.set_state("ok", "prêt")
         show_info(self, "Santé", json.dumps(data, indent=2, ensure_ascii=False)[:2000])
 
-    def _open(self) -> None:
-        url = self.url.text() or f"http://{self.host.text()}:{self.port.value()}"
-        QDesktopServices.openUrl(QUrl(url))
+    def _open_chat(self) -> None:
+        """Ouvre la page de chat : la racine du serveur, jamais `/v1` (qui est l'API)."""
+        QDesktopServices.openUrl(QUrl(chat_url(self.host.text(), self.port.value())))
+
+    def _copy_api(self) -> None:
+        api = api_url(self.host.text(), self.port.value())
+        QGuiApplication.clipboard().setText(api)
+        self.window.status(f"URL API copiée : {api}")
+
+    def _measure(self) -> None:
+        config = self._config_path()
+        if config is None:
+            show_warning(self, "Mesure", "Aucune config maya-*.json sélectionnée.")
+            return
+        self.window.open_calibration(config, measure=True)
+
+    def _calibrate(self) -> None:
+        config = self._config_path()
+        if config is None:
+            show_warning(self, "Calibration", "Aucune config maya-*.json sélectionnée.")
+            return
+        self.window.open_calibration(config, calibrate=True)
 
     def _append_line(self, line: str) -> None:
         self.log.append_line(line)
 
 
-class SettingsPage(QWidget):
-    def __init__(self, window: Any, context: Any):
-        super().__init__()
-        self.window = window
-        self.context = context
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-
-        form = QFormLayout()
-        self.repo_url = QLineEdit(str(context.settings.get("repo.url")))
-        self.models = QLineEdit(str(context.settings.models_path))
-        self.host = QLineEdit(context.settings.host)
-        self.port = QSpinBox()
-        self.port.setRange(1, 65535)
-        self.port.setValue(context.settings.port)
-        self.updates = QCheckBox("Vérifier les mises à jour au démarrage")
-        self.updates.setChecked(bool(context.settings.get("app.check_updates_on_start", True)))
-        form.addRow("URL du dépôt", self.repo_url)
-        form.addRow("Dossier des modèles", self.models)
-        form.addRow("Hôte du serveur", self.host)
-        form.addRow("Port du serveur", self.port)
-        form.addRow("", self.updates)
-        layout.addLayout(form)
-
-        actions = QHBoxLayout()
-        actions.addWidget(button("Enregistrer", self._save, primary=True))
-        actions.addWidget(button("Exporter le rapport", self._report))
-        actions.addStretch(1)
-        layout.addLayout(actions)
-
-        about = QLabel(
-            f"<b>Maya Studio {__version__}</b> — lanceur pour "
-            "<a href='https://github.com/mw00/project-maya'>Project Maya</a> (MIT).<br>"
-            "Le moteur Qwen4 (<code>maya-qwen4moe</code>) est sous "
-            "Project Maya Attribution License 1.0 : il doit être crédité dans l'interface, "
-            "ce que cette fenêtre fait.<br>"
-            "Les modèles ont leurs propres licences (certaines non commerciales)."
-        )
-        about.setWordWrap(True)
-        about.setOpenExternalLinks(True)
-        about.setObjectName("Muted")
-        layout.addWidget(about)
-        layout.addStretch(1)
-
-    def _save(self) -> None:
-        self.context.settings.set("repo.url", self.repo_url.text().strip())
-        self.context.settings.set("paths.models", self.models.text().strip())
-        self.context.settings.set("server.host", self.host.text().strip() or "127.0.0.1")
-        self.context.settings.set("server.port", self.port.value())
-        self.context.settings.set("app.check_updates_on_start", self.updates.isChecked())
-        self.context.settings.save()
-        self.window.status("Préférences enregistrées")
-        show_info(self, "Réglages", "Préférences enregistrées.")
-
-    def _report(self) -> None:
-        target, _ = QFileDialog.getSaveFileName(
-            self, "Rapport de diagnostic", "maya-report.zip", "ZIP (*.zip)"
-        )
-        if not target:
-            return
-        report = diagnostics.build_report(self.context.settings, self.context.state)
-        path = diagnostics.export_zip(target, report)
-        show_info(self, "Rapport", f"Écrit :\n{path}")
 class SettingsPage(QWidget):
     progressChanged = Signal(int, int)
 

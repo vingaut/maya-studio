@@ -56,11 +56,22 @@ class ModelPage(QWidget):
             self.family.addItem(label, key)
         self.family.currentIndexChanged.connect(lambda *_: self.refresh())
         filters.addWidget(self.family)
+        filters.addWidget(button("Qwen4", self._show_qwen4))
+        filters.addWidget(QLabel("Recherche :"))
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Qwen4, DeepSeek, GGUF…")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(lambda *_: self.refresh())
+        filters.addWidget(self.search, 1)
         self.fit = QCheckBox("Tient sur cette machine")
         self.fit.stateChanged.connect(lambda *_: self.refresh())
         filters.addWidget(self.fit)
         filters.addStretch(1)
         layout.addLayout(filters)
+
+        self.count = QLabel("")
+        self.count.setObjectName("Muted")
+        layout.addWidget(self.count)
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Modèle", "Famille", "Taille", "Note"])
@@ -90,6 +101,7 @@ class ModelPage(QWidget):
         form.addWidget(self.models_dir, 1)
         form.addWidget(button("Parcourir…", self._browse_models))
         form.addWidget(button("Vérifier l'espace", self._check_space))
+        form.addWidget(button("Installer ce modèle…", self._go_install, primary=True))
         layout.addLayout(form)
 
         token_card = Card("Token Hugging Face (facultatif)")
@@ -118,15 +130,35 @@ class ModelPage(QWidget):
         ) / 1024
         return float(snapshot.get("ram_gib") or 0) + vram
 
+    def _matches(self, entry: catalog.CatalogEntry, needle: str) -> bool:
+        if not needle:
+            return True
+        haystack = " ".join(
+            (
+                entry.id,
+                entry.label,
+                entry.family,
+                catalog.FAMILIES.get(entry.family, ""),
+                entry.note,
+                entry.repo,
+            )
+        ).lower()
+        return all(word in haystack for word in needle.split())
+
     def refresh(self) -> None:
         family = self.family.currentData()
         memory = self._memory_gib()
+        needle = self.search.text().strip().lower()
         entries = [
             entry
             for entry in catalog.all_entries()
             if (family is None or entry.family == family)
+            and self._matches(entry, needle)
             and (not self.fit.isChecked() or catalog.fits(entry, memory))
         ]
+        self.count.setText(
+            f"{len(entries)} modèle(s) affiché(s) sur {len(catalog.all_entries())} au catalogue."
+        )
         self.table.setRowCount(len(entries))
         for row, entry in enumerate(entries):
             values = [
@@ -144,6 +176,7 @@ class ModelPage(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
         if entries:
             self.table.selectRow(0)
+            self._update_details()
         else:
             self.details.setText("Aucun modèle ne correspond à ces filtres.")
 
@@ -187,6 +220,32 @@ class ModelPage(QWidget):
         )
 
     # ------------------------------------------------------------------ actions
+    def _show_qwen4(self) -> None:
+        """Filtre le catalogue sur Qwen4-35B-A3B (22 quants unsloth, du plus petit au Q8)."""
+        index = self.family.findData("qwen4moe")
+        if index >= 0:
+            self.family.setCurrentIndex(index)
+        self.search.clear()
+        self.window.status(
+            "Qwen4-35B-A3B : 22 quants unsloth (UD-IQ1_S à UD-Q8_K_XL), lus en place par "
+            "maya-qwen4moe."
+        )
+
+    def _go_install(self) -> None:
+        """Passe à l'onglet Installation avec le modèle choisi et vérifie le plan."""
+        entry = self.selected()
+        if entry is None:
+            show_warning(self, "Installation", "Sélectionnez un modèle.")
+            return
+        self.modelChanged.emit(entry.id)
+        install = getattr(self.window, "install", None)
+        if install is not None:
+            index = self.window.tabs.indexOf(install)
+            if index >= 0:
+                self.window.tabs.setCurrentIndex(index)
+            install.prepare()
+        self.window.status(f"Modèle prêt à installer : {entry.label}")
+
     def _browse_models(self) -> None:
         folder = QFileDialog.getExistingDirectory(self, "Dossier des modèles")
         if folder:
@@ -351,6 +410,10 @@ class InstallPage(QWidget):
             item = QListWidgetItem(f"{step.status:8} {step.name} — {step.detail}")
             self.steps.addItem(item)
             self._items[step.name] = item
+
+    def prepare(self) -> None:
+        """Vérifie le plan du modèle sélectionné (bouton « Installer ce modèle… »)."""
+        self._plan_clicked()
 
     def _plan_clicked(self) -> None:
         options = self._options(True)

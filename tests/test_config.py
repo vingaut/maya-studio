@@ -43,3 +43,13 @@ def test_diff() -> None:
     diff = config.diff('{"a": 1}\n', '{"a": 2}\n')
     assert "-{\"a\": 1}" in diff
     assert "+{\"a\": 2}" in diff
+
+
+def test_qwen4_tunables_are_engine_flags() -> None:
+    """Le mode manuel écrit des arguments du moteur, pas les drapeaux du setup."""
+    flags = config.tunables("qwen4moe")
+    assert "--max-context" in flags
+    assert "--kv" in flags
+    assert "--reserve-gb" in flags
+    assert "--qwen4moe-kv" not in flags
+    assert "--qwen4moe-mtp" not in flags

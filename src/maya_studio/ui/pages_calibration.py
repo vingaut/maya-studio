@@ -22,6 +22,9 @@ from PySide6.QtWidgets import (
 from ..core import calibration
 from .widgets import button, confirm, show_warning
 
+#: Moteurs sans calibration automatique (`maya.sh --calibrate`) : la mesure et le mode manuel restent.
+NO_AUTO_CALIBRATION = frozenset({"hy4", "ik2", "qwen4moe"})
+
 
 class CalibrationWorker(QThread):
     line = Signal(str)
@@ -92,6 +95,15 @@ class CalibrationPage(QWidget):
         row.addWidget(self.config, 1)
         row.addWidget(button("Rafraîchir", self.refresh_configs))
         layout.addLayout(row)
+
+        hint = QLabel(
+            "Mesure : maya.sh --bench, 10 à 40 minutes selon le moteur. Arrêtez le serveur de "
+            "la config avant de mesurer. Hy4, Inkling 2 et Qwen4 n'ont pas de calibration "
+            "automatique : la mesure et le réglage manuel restent disponibles."
+        )
+        hint.setWordWrap(True)
+        hint.setObjectName("Muted")
+        layout.addWidget(hint)
 
         self.engine = QLabel("…")
         self.engine.setObjectName("Subtitle")
@@ -173,6 +185,31 @@ class CalibrationPage(QWidget):
             widget.setEnabled(True)
         self._load_config()
 
+    def select_config(self, path: Path | str) -> bool:
+        """Sélectionne une config dans la liste (utilisé par l'onglet Serveur)."""
+        target = str(Path(path))
+        for index in range(self.config.count()):
+            if self.config.itemData(index) == target:
+                self.config.setCurrentIndex(index)
+                return True
+        return False
+
+    def measure_config(self, path: Path | str | None = None) -> None:
+        """Mesure la config donnée (ou celle de la liste) — même action que « Mesurer »."""
+        if path is not None and not self.select_config(path):
+            return
+        self._measure()
+
+    def calibrate_config(self, path: Path | str | None = None, mode: str | None = None) -> None:
+        """Calibre la config donnée (ou celle de la liste), avec le mode demandé s'il est fourni."""
+        if path is not None and not self.select_config(path):
+            return
+        if mode:
+            index = self.mode.findData(mode)
+            if index >= 0:
+                self.mode.setCurrentIndex(index)
+        self._calibrate()
+
     def _config(self) -> Path | None:
         value = self.config.currentData()
         return Path(value) if value else None
@@ -186,8 +223,21 @@ class CalibrationPage(QWidget):
             values = calibration.manual_values(config)
         except Exception as exc:  # noqa: BLE001
             self.engine.setText(f"Config illisible : {exc}")
+            self.calibrate_button.setEnabled(False)
+            self.mode.setEnabled(False)
             return
-        self.engine.setText(f"{info['label']} · {info['exe'] or ''}")
+        auto = info["family"] not in NO_AUTO_CALIBRATION
+        suffix = "" if auto else " · mesure seule (pas de calibration automatique)"
+        self.engine.setText(f"{info['label']} · {info['exe'] or ''}{suffix}")
+        self.calibrate_button.setEnabled(auto)
+        self.mode.setEnabled(auto)
+        self.calibrate_button.setToolTip(
+            ""
+            if auto
+            else "Ce moteur n'a pas de calibration automatique : mesure et réglage manuel."
+        )
+        self.measure_button.setEnabled(True)
+        self.apply_button.setEnabled(True)
         self.table.setRowCount(len(values))
         for row, (flag, value) in enumerate(values.items()):
             name = QTableWidgetItem(flag)
@@ -223,6 +273,14 @@ class CalibrationPage(QWidget):
         self._run("manual", "Mesure")
 
     def _calibrate(self) -> None:
+        if not self.calibrate_button.isEnabled():
+            show_warning(
+                self,
+                "Calibration",
+                "Ce moteur n'a pas de calibration automatique.\n\n"
+                "La mesure et le réglage manuel restent disponibles.",
+            )
+            return
         mode = self.mode.currentData()
         label = calibration.MODE_LABELS.get(mode, mode)
         if not confirm(

@@ -35,7 +35,19 @@ TUNING: dict[str, tuple[str, tuple[str, ...]]] = {
     "ik2": ("Inkling 2", ("--max-context", "--gpus")),
     "ling": ("Ling-3.2-air", ("--max-context", "--gpus", "--offload")),
     "qwen": ("Qwen3.8", ("--max-context",)),
-    "qwen4moe": ("Qwen4-35B-A3B", ("--max-context", "--qwen4moe-kv", "--qwen4moe-mtp")),
+    # Qwen4 : les drapeaux du moteur (q4_main.cpp), pas ceux du setup (--qwen4moe-kv / -mtp).
+    "qwen4moe": (
+        "Qwen4-35B-A3B",
+        (
+            "--max-context",
+            "--kv",
+            "--reserve-gb",
+            "--gpus",
+            "--drafting",
+            "--cpu-threads",
+            "--prefill-chunk",
+        ),
+    ),
 }
 
 

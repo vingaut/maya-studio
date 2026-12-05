@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtWidgets import (
@@ -109,6 +110,28 @@ class MainWindow(QMainWindow):
 
     def status(self, text: str) -> None:
         self.statusBar().showMessage(text)
+
+    def open_calibration(
+        self,
+        config: Path | str | None = None,
+        measure: bool = False,
+        calibrate: bool = False,
+    ) -> None:
+        """Ouvre l'onglet Calibration sur une config, et lance la mesure ou la calibration.
+
+        Appelé par l'onglet Serveur : les boutons « Mesurer » et « Calibrer… » y travaillent sur
+        la config déjà choisie, sans obliger à la re-sélectionner.
+        """
+        index = self.tabs.indexOf(self.calibration)
+        if index >= 0:
+            self.tabs.setCurrentIndex(index)
+        self.calibration.refresh_configs()
+        if config is not None:
+            self.calibration.select_config(config)
+        if measure:
+            self.calibration.measure_config(config)
+        elif calibrate:
+            self.calibration.calibrate_config(config)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - API Qt
         if self.busy():
