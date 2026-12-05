@@ -8,11 +8,13 @@ démarrage du serveur et vérification de `/health`.
 
 ![Maya Studio — onglet Matériel](docs/screenshot.png)
 
-> **État : P0 à P4, P8 partiel.** Le noyau, la détection matérielle dynamique, le dépôt, la
-> toolchain, la sonde `--check`, le bootstrap headless, le serveur (`/health`, start/stop) et
-> l'interface graphique (7 onglets) sont en place et testés. Le binaire onedir (177 Mo) et le
-> `.deb` (55 Mo) sont construits et scannés. L'auto-update signé (P7) et les finitions (P9)
-> restent à faire.
+[Dépôt GitHub](https://github.com/vingaut/maya-studio) · [Dernière release](https://github.com/vingaut/maya-studio/releases/latest)
+
+> **État : P0 à P5, P7 et P8.** Le noyau, la détection matérielle dynamique, le dépôt, la
+> toolchain, la sonde `--check`, le bootstrap headless, le serveur (`/health`, start/stop),
+> l'interface graphique (7 onglets), les corrections toolchain et les mises à jour SHA256 sont
+> livrés. Le binaire onedir (177 Mo) et le `.deb` (55 Mo) sont construits et scannés. P6
+> (téléchargement guidé) n'est pas branché ; P9 (finitions) reste à faire.
 
 ## Le principe qui compte : les GPU ne sont pas figés
 
@@ -45,6 +47,15 @@ Le token n'est **jamais** versionné et **jamais** embarqué dans le binaire :
 Voir [SECURITY.md](SECURITY.md).
 
 ## Installation
+
+Depuis la [release](https://github.com/vingaut/maya-studio/releases/latest) :
+
+```bash
+sudo dpkg -i maya-studio_<version>_amd64.deb
+maya-studio --gui
+```
+
+Ou depuis les sources :
 
 ```bash
 python3 -m venv .venv

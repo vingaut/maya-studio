@@ -12,7 +12,7 @@
 
 ## État d'avancement (3 décembre 2026)
 
-Dépôt : `~/Apps/maya-studio`, branche `main`, binaire onedir 177 Mo (PySide6), `.deb` 55 Mo, **106 tests**.
+Dépôt : `https://github.com/vingaut/maya-studio`, branche `main`, binaire onedir 177 Mo (PySide6), `.deb` 55 Mo, **128 tests**.
 
 | Phase | État | Livré |
 | --- | --- | --- |
