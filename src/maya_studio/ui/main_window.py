@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from .context import AppContext
+from .pages_calibration import CalibrationPage
 from .pages_hardware import HardwarePage, RepoPage, ToolchainPage
 from .pages_models import InstallPage, ModelPage
 from .pages_server import ServerPage, SettingsPage
@@ -37,6 +38,7 @@ class MainWindow(QMainWindow):
         self.toolchain = ToolchainPage(self, context)
         self.model = ModelPage(self, context)
         self.install = InstallPage(self, context, self.model)
+        self.calibration = CalibrationPage(self, context)
         self.server = ServerPage(self, context)
         self.settings_page = SettingsPage(self, context)
 
@@ -46,6 +48,7 @@ class MainWindow(QMainWindow):
             (self.toolchain, "Toolchain"),
             (self.model, "Modèle"),
             (self.install, "Installation"),
+            (self.calibration, "Calibration"),
             (self.server, "Serveur"),
             (self.settings_page, "Réglages"),
         ]:
@@ -102,7 +105,7 @@ class MainWindow(QMainWindow):
             self._workers.remove(worker)
 
     def busy(self) -> bool:
-        return any(worker.isRunning() for worker in self._workers)
+        return any(worker.isRunning() for worker in self._workers) or self.calibration.is_busy()
 
     def status(self, text: str) -> None:
         self.statusBar().showMessage(text)
@@ -129,6 +132,7 @@ class MainWindow(QMainWindow):
     def _started(self, report: Any) -> None:
         self.hardware.update_report(report)
         self.model.refresh()
+        self.calibration.refresh_configs()
         self.server.refresh_configs()
         if self.context.settings.get("app.check_updates_on_start", True):
             self.settings_page.check_updates()
@@ -152,3 +156,5 @@ class MainWindow(QMainWindow):
             self.model.refresh()
         elif widget is self.repo:
             self.repo.refresh()
+        elif widget is self.calibration:
+            self.calibration.refresh_configs()

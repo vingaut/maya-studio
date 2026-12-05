@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from . import __version__, paths
-from .core import bootstrap, catalog, hardware, probe, toolchain, updater
+from .core import bootstrap, calibration, catalog, hardware, probe, toolchain, updater
 from .core.diagnostics import build_report, export_zip
 from .core.gpus import GpuDiff, GpuSet
 from .core.repo import Repo, RepoError
@@ -40,6 +40,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="applique une correction de toolchain (répétable ; voir --toolchain)",
     )
     parser.add_argument("--probe", action="store_true", help="exécute maya.sh --check et lit le verdict")
+    parser.add_argument("--bench", action="store_true", help="mesure le modèle (maya.sh --bench)")
+    parser.add_argument("--calibrate", action="store_true", help="mesure et calibre la config")
+    parser.add_argument(
+        "--mode",
+        choices=["manual", "assisted", "auto"],
+        default="assisted",
+        help="mode de calibration (défaut : assisted)",
+    )
     parser.add_argument("--report", nargs="?", const="maya-report.zip", metavar="ZIP", help="rapport de diagnostic expurgé")
     parser.add_argument("--check-updates", action="store_true", help="vérifie le dépôt et le Studio")
     parser.add_argument("--update-repo", action="store_true", help="met à jour le dépôt Maya")
@@ -268,6 +276,42 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         print(f"Studio : retour à {version}")
         return 0
+
+    if args.bench or args.calibrate:
+        config = _pick_config(settings, args)
+        if config is None:
+            print(
+                "maya-studio: aucune config maya-*.json (voir --repo ou --config)",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            if args.bench:
+                result = calibration.run_bench(
+                    settings.repo_path,
+                    config,
+                    on_line=None if args.json else print,
+                )
+                if args.json:
+                    _print_json(result.as_dict())
+                else:
+                    _print_bench(result)
+                return 0
+            result = calibration.calibrate(
+                settings.repo_path,
+                config,
+                mode=args.mode,
+                on_line=None if args.json else print,
+                confirm=(lambda diff: args.yes) if args.mode == "assisted" else None,
+            )
+        except calibration.CalibrationError as exc:
+            print(f"maya-studio: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            _print_json(result.as_dict())
+        else:
+            _print_calibration(result)
+        return 0 if result.error is None else 1
 
     if args.probe:
         result = probe.run_check(settings.repo_path)
@@ -557,6 +601,40 @@ def _print_status(payload: dict[str, Any]) -> None:
             )
     for warning in payload["selection"].get("warnings") or []:
         print(f"  [!] {warning}")
+
+
+def _pick_config(settings: Settings, args: Any) -> Path | None:
+    if getattr(args, "config", None):
+        return Path(args.config)
+    return bootstrap.find_config(settings.repo_path)
+
+
+def _print_bench(result: calibration.BenchResult) -> None:
+    print(f"décodage : {result.decode_tok_s if result.decode_tok_s is not None else '?'} tokens/s")
+    for size, value in sorted(result.prefill.items()):
+        print(f"prompt {size}K : {value:.1f} tokens/s")
+    print(
+        f"contexte : {result.context or '?'} · drafting : {result.drafting or '—'}"
+    )
+
+
+def _print_calibration(result: calibration.CalibrationResult) -> None:
+    print(f"mode : {result.mode} · config : {result.config}")
+    if result.before:
+        print(f"avant : {result.before.decode_tok_s} tokens/s")
+    if result.after:
+        print(f"après : {result.after.decode_tok_s} tokens/s")
+    if result.pending:
+        print("réglages proposés (relancez avec --yes pour appliquer) :")
+        print(result.diff)
+    elif result.applied:
+        print("appliqué.")
+        print(result.diff)
+    elif result.rolled_back:
+        print("restauré." + (f" {result.error}" if result.error else ""))
+        print(result.diff)
+    elif result.error:
+        print(result.error)
 
 
 def _progress(done: int, total: int) -> None:
