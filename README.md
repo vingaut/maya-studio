@@ -115,6 +115,22 @@ Les tests couvrent notamment le décalage d'index après ajout/retrait de GPU, l
 configs v1 (index → UUID), le clone/checkout/rollback, la toolchain, le parsing de `--check`,
 le bootstrap avec un faux `maya.sh`, le serveur (`/health`), et l'absence de secret dans le dépôt.
 
+## Mises à jour
+
+```bash
+maya-studio --check-updates          # dépôt + Studio
+maya-studio --update-repo            # fetch + checkout du tag (rebuild au démarrage)
+maya-studio --update-studio          # manifeste + SHA256 + bascule atomique
+maya-studio --rollback-studio --to 2.0.0
+```
+
+Le Studio s'installe dans `~/.local/share/maya-studio/studio/versions/<version>/` ;
+`current` est un lien symbolique basculé par `os.replace` (atomique), et
+`~/.local/bin/maya-studio` pointe dessus. N-1 et N-2 sont conservés. Le manifeste est
+`releases/latest/download/update-manifest.json` : SHA256 obligatoire, signature minisign
+optionnelle (`--require-signature`). Une installation `.deb` n'est pas auto-modifiée :
+elle se met à jour par `dpkg`/`apt`.
+
 ## Empaquetage
 
 ```bash

@@ -130,6 +130,8 @@ class MainWindow(QMainWindow):
         self.hardware.update_report(report)
         self.model.refresh()
         self.server.refresh_configs()
+        if self.context.settings.get("app.check_updates_on_start", True):
+            self.settings_page.check_updates()
         cuda = (report.snapshot.get("cuda") or {}).get("version") or "CUDA absent"
         self.subtitle.setText(
             f"{len(report.snapshot.get('gpus') or [])} GPU · {cuda} · "

@@ -14,17 +14,20 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import __version__
-from ..core import diagnostics
+from ..core import diagnostics, updater
+from ..core.repo import Repo
 from ..core.server import Server, ServerSpec, health, stop_pid
-from .widgets import Badge, LogView, button, show_info, show_warning
+from .widgets import Badge, Card, LogView, button, confirm, show_info, show_warning
 
 
 class ServerPage(QWidget):
@@ -252,6 +255,212 @@ class SettingsPage(QWidget):
         layout.addWidget(about)
         layout.addStretch(1)
 
+    def _save(self) -> None:
+        self.context.settings.set("repo.url", self.repo_url.text().strip())
+        self.context.settings.set("paths.models", self.models.text().strip())
+        self.context.settings.set("server.host", self.host.text().strip() or "127.0.0.1")
+        self.context.settings.set("server.port", self.port.value())
+        self.context.settings.set("app.check_updates_on_start", self.updates.isChecked())
+        self.context.settings.save()
+        self.window.status("Préférences enregistrées")
+        show_info(self, "Réglages", "Préférences enregistrées.")
+
+    def _report(self) -> None:
+        target, _ = QFileDialog.getSaveFileName(
+            self, "Rapport de diagnostic", "maya-report.zip", "ZIP (*.zip)"
+        )
+        if not target:
+            return
+        report = diagnostics.build_report(self.context.settings, self.context.state)
+        path = diagnostics.export_zip(target, report)
+        show_info(self, "Rapport", f"Écrit :\n{path}")
+class SettingsPage(QWidget):
+    progressChanged = Signal(int, int)
+
+    def __init__(self, window: Any, context: Any):
+        super().__init__()
+        self.window = window
+        self.context = context
+        self.manifest = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+
+        form = QFormLayout()
+        self.repo_url = QLineEdit(str(context.settings.get("repo.url")))
+        self.models = QLineEdit(str(context.settings.models_path))
+        self.host = QLineEdit(context.settings.host)
+        self.port = QSpinBox()
+        self.port.setRange(1, 65535)
+        self.port.setValue(context.settings.port)
+        self.updates = QCheckBox("Vérifier les mises à jour au démarrage")
+        self.updates.setChecked(bool(context.settings.get("app.check_updates_on_start", True)))
+        form.addRow("URL du dépôt", self.repo_url)
+        form.addRow("Dossier des modèles", self.models)
+        form.addRow("Hôte du serveur", self.host)
+        form.addRow("Port du serveur", self.port)
+        form.addRow("", self.updates)
+        layout.addLayout(form)
+
+        updates = Card("Mises à jour")
+        self.update_badge = Badge("non vérifié", "muted")
+        updates.add(self.update_badge)
+        self.update_notes = QLabel("")
+        self.update_notes.setWordWrap(True)
+        self.update_notes.setObjectName("Muted")
+        updates.add(self.update_notes)
+        row = QHBoxLayout()
+        row.addWidget(button("Vérifier", self.check_updates))
+        self.install_button = button(
+            "Installer la mise à jour", self._install_update, primary=True
+        )
+        self.install_button.setEnabled(False)
+        row.addWidget(self.install_button)
+        row.addWidget(button("Revenir en arrière", self._rollback))
+        row.addStretch(1)
+        updates.add_layout(row)
+        self.progress = QProgressBar()
+        self.progress.setVisible(False)
+        updates.add(self.progress)
+        layout.addWidget(updates)
+        self.progressChanged.connect(self._progress)
+
+        actions = QHBoxLayout()
+        actions.addWidget(button("Enregistrer", self._save, primary=True))
+        actions.addWidget(button("Exporter le rapport", self._report))
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        about = QLabel(
+            f"<b>Maya Studio {__version__}</b> — lanceur pour "
+            "<a href='https://github.com/mw00/project-maya'>Project Maya</a> (MIT).<br>"
+            "Le moteur Qwen4 (<code>maya-qwen4moe</code>) est sous "
+            "Project Maya Attribution License 1.0 : il doit être crédité dans l'interface, "
+            "ce que cette fenêtre fait.<br>"
+            "Les modèles ont leurs propres licences (certaines non commerciales)."
+        )
+        about.setWordWrap(True)
+        about.setOpenExternalLinks(True)
+        about.setObjectName("Muted")
+        layout.addWidget(about)
+        layout.addStretch(1)
+
+    # ------------------------------------------------------------------ mises à jour
+    def check_updates(self) -> None:
+        self.update_badge.set_state("muted", "vérification…")
+        self.install_button.setEnabled(False)
+
+        def work():
+            repo = Repo(
+                self.context.settings.repo_path,
+                url=str(self.context.settings.get("repo.url")),
+            )
+            current, latest = updater.check_repo_update(repo)
+            studio = None
+            error = None
+            try:
+                studio = updater.check_studio_update()
+            except updater.UpdateError as exc:
+                error = str(exc)
+            return {"studio": studio, "error": error, "repo": (current, latest)}
+
+        self.window.run_async(
+            work,
+            self._checked,
+            self._update_error,
+            message="Vérification des mises à jour…",
+        )
+
+    def _checked(self, result: Any) -> None:
+        self.manifest = result["studio"]
+        kind = updater.install_kind()
+        lines: list[str] = []
+        if self.manifest:
+            self.update_badge.set_state("warn", f"{self.manifest.version} disponible")
+            if self.manifest.notes:
+                lines.append(self.manifest.notes.strip())
+            self.install_button.setEnabled(kind != "deb")
+            if kind == "deb":
+                lines.append(
+                    "Installation système (.deb) : mettre à jour avec dpkg/apt."
+                )
+        elif result["error"]:
+            self.update_badge.set_state("muted", "non vérifié")
+            lines.append(result["error"])
+            self.install_button.setEnabled(False)
+        else:
+            self.update_badge.set_state("ok", f"à jour ({__version__})")
+            self.install_button.setEnabled(False)
+        current, latest = result["repo"]
+        if latest:
+            lines.append(f"Dépôt : {current} → {latest} (onglet Dépôt).")
+        self.update_notes.setText("\n".join(lines))
+
+    def _update_error(self, error: str) -> None:
+        self.update_badge.set_state("muted", "non vérifié")
+        self.update_notes.setText(error)
+        self.install_button.setEnabled(False)
+
+    def _install_update(self) -> None:
+        if not self.manifest:
+            return
+        if updater.install_kind() == "deb":
+            show_info(
+                self,
+                "Mise à jour",
+                "Installation système : utilisez sudo dpkg -i <paquet>.",
+            )
+            return
+        if not confirm(
+            self,
+            "Mise à jour",
+            f"Installer Maya Studio {self.manifest.version} ?\n\n"
+            f"{self.manifest.notes}\n\nLe Studio devra être relancé.",
+        ):
+            return
+        self.progress.setVisible(True)
+        self.progress.setRange(0, 100)
+        self.window.run_async(
+            lambda: updater.update_studio(
+                self.manifest, on_progress=self.progressChanged.emit
+            ),
+            self._installed,
+            self._update_error,
+            message="Téléchargement de la mise à jour…",
+        )
+
+    def _installed(self, path: Any) -> None:
+        self.progress.setVisible(False)
+        version = self.manifest.version if self.manifest else "?"
+        self.update_badge.set_state("ok", f"installé {version}")
+        show_info(
+            self,
+            "Mise à jour installée",
+            f"Installé dans :\n{path}\n\nRelancez Maya Studio :\n"
+            f"{updater.StudioInstall.default().bin_link}",
+        )
+
+    def _progress(self, done: int, total: int) -> None:
+        self.progress.setValue(int(done * 100 / total) if total else 0)
+
+    def _rollback(self) -> None:
+        install = updater.StudioInstall.default()
+        versions = sorted((path.name for path in install.versions()), reverse=True)
+        if not versions:
+            show_info(self, "Rollback", "Aucune version installée par le Studio.")
+            return
+        version, accepted = QInputDialog.getItem(
+            self, "Revenir en arrière", "Version :", versions, 0, False
+        )
+        if not accepted or not version:
+            return
+        try:
+            target = updater.rollback(version=version)
+        except updater.UpdateError as exc:
+            show_warning(self, "Rollback", str(exc))
+            return
+        show_info(self, "Rollback", f"Retour à {target}. Relancez Maya Studio.")
+
+    # ------------------------------------------------------------------ réglages
     def _save(self) -> None:
         self.context.settings.set("repo.url", self.repo_url.text().strip())
         self.context.settings.set("paths.models", self.models.text().strip())

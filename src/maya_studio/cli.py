@@ -8,10 +8,11 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import __version__
-from .core import bootstrap, catalog, hardware, probe, toolchain
+from . import __version__, paths
+from .core import bootstrap, catalog, hardware, probe, toolchain, updater
 from .core.diagnostics import build_report, export_zip
 from .core.gpus import GpuDiff, GpuSet
+from .core.repo import Repo, RepoError
 from .core.secrets import import_cli_token
 from .core.server import Server, ServerSpec, health, stop_pid
 from .core.settings import Settings, SettingsError
@@ -40,6 +41,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--probe", action="store_true", help="exécute maya.sh --check et lit le verdict")
     parser.add_argument("--report", nargs="?", const="maya-report.zip", metavar="ZIP", help="rapport de diagnostic expurgé")
+    parser.add_argument("--check-updates", action="store_true", help="vérifie le dépôt et le Studio")
+    parser.add_argument("--update-repo", action="store_true", help="met à jour le dépôt Maya")
+    parser.add_argument("--update-studio", action="store_true", help="installe la mise à jour du Studio")
+    parser.add_argument("--rollback-studio", action="store_true", help="revient à la version précédente du Studio")
+    parser.add_argument("--to", help="version cible du rollback Studio")
+    parser.add_argument("--manifest", default=updater.MANIFEST_URL, help="URL du manifeste de mise à jour")
+    parser.add_argument("--require-signature", action="store_true", help="refuse un manifeste non signé")
     parser.add_argument("--catalog", action="store_true", help="liste les modèles du catalogue")
 
     # bootstrap
@@ -173,6 +181,93 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "\nAppliquer : maya-studio --toolchain --fix <clé> [--dry-run]"
                 )
         return 0 if report.ok else 1
+
+    if args.check_updates:
+        repo = Repo(settings.repo_path, url=str(settings.get("repo.url")))
+        current_tag, latest_tag = updater.check_repo_update(repo)
+        studio = None
+        error = None
+        try:
+            studio = updater.check_studio_update(url=args.manifest)
+        except updater.UpdateError as exc:
+            error = str(exc)
+        payload = {
+            "studio": {
+                "current": __version__,
+                "update": studio.as_dict() if studio else None,
+                "error": error,
+                "install_kind": updater.install_kind(),
+            },
+            "repo": {"current": current_tag, "latest": latest_tag},
+        }
+        if args.json:
+            _print_json(payload)
+        else:
+            _print_updates(payload)
+        return 0
+
+    if args.update_repo:
+        repo = Repo(settings.repo_path, url=str(settings.get("repo.url")))
+        try:
+            old, new = updater.apply_repo_update(repo, args.tag)
+        except RepoError as exc:
+            print(f"maya-studio: {exc}", file=sys.stderr)
+            return 1
+        state.ensure_step("REPO_READY", repo=repo.status().as_dict())
+        print(f"dépôt : {old} → {new}")
+        print("le rebuild se fera au prochain démarrage")
+        return 0
+
+    if args.update_studio:
+        kind = updater.install_kind()
+        if kind == "deb":
+            print(
+                "installation système (.deb) : mettez à jour avec "
+                "sudo dpkg -i <paquet>",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            manifest = updater.fetch_manifest(args.manifest)
+        except updater.UpdateError as exc:
+            print(f"maya-studio: {exc}", file=sys.stderr)
+            return 1
+        if not updater.is_newer(manifest.version, __version__):
+            print(f"à jour ({__version__})")
+            return 0
+        archive = (
+            paths.cache_dir()
+            / "updates"
+            / f"maya-studio-{manifest.version}.tar.gz"
+        )
+        try:
+            updater.download(
+                manifest.url, archive, manifest.sha256, on_progress=_progress
+            )
+        except updater.UpdateError as exc:
+            print(f"\nmaya-studio: {exc}", file=sys.stderr)
+            return 1
+        ok, message = updater.verify_signature(manifest, archive)
+        if args.require_signature and not ok:
+            print(f"maya-studio: signature refusée : {message}", file=sys.stderr)
+            return 1
+        try:
+            target = updater.install_archive(archive, manifest.version)
+        except updater.UpdateError as exc:
+            print(f"maya-studio: {exc}", file=sys.stderr)
+            return 1
+        print(f"installé {manifest.version} dans {target}")
+        print(f"relancez {updater.StudioInstall.default().bin_link}")
+        return 0
+
+    if args.rollback_studio:
+        try:
+            version = updater.rollback(version=args.to)
+        except updater.UpdateError as exc:
+            print(f"maya-studio: {exc}", file=sys.stderr)
+            return 1
+        print(f"Studio : retour à {version}")
+        return 0
 
     if args.probe:
         result = probe.run_check(settings.repo_path)
@@ -462,6 +557,39 @@ def _print_status(payload: dict[str, Any]) -> None:
             )
     for warning in payload["selection"].get("warnings") or []:
         print(f"  [!] {warning}")
+
+
+def _progress(done: int, total: int) -> None:
+    if total:
+        print(
+            f"\r  {done * 100 // total}% ({done / 1e6:.0f}/{total / 1e6:.0f} Mo)",
+            end="",
+            flush=True,
+        )
+    else:
+        print(f"\r  {done / 1e6:.0f} Mo", end="", flush=True)
+
+
+def _print_updates(payload: dict[str, Any]) -> None:
+    studio = payload["studio"]
+    print(f"Studio : {studio['current']} ({studio['install_kind']})")
+    if studio["update"]:
+        print(f"  mise à jour disponible : {studio['update']['version']}")
+        notes = (studio["update"].get("notes") or "").strip()
+        if notes:
+            print("  " + notes[:300].replace("\n", "\n  "))
+    elif studio["error"]:
+        print(f"  [!] vérification impossible : {studio['error']}")
+    else:
+        print("  à jour")
+    repo = payload["repo"]
+    if repo["latest"]:
+        print(
+            f"Dépôt : {repo['current']} → {repo['latest']} "
+            "(onglet Dépôt ou --update-repo)"
+        )
+    else:
+        print(f"Dépôt : {repo['current']} (à jour)")
 
 
 def _print_toolchain(report: toolchain.ToolchainReport) -> None:

@@ -30,6 +30,18 @@
 - UI : tableau « Corrections » avec bouton *Appliquer* par correction.
 - Fermeture/capture : attente des workers Qt pour éviter un `abort`.
 
+### P7 — mises à jour
+
+- `updater.py` : manifeste JSON (`version`, `url`, `sha256`, `channel`, `min_maya`, `notes`),
+  vérification SHA256, téléchargement avec reprise (`.part`).
+- Installation atomique du binaire onedir : `versions/<version>/`, bascule du lien `current`
+  par `os.replace`, `~/.local/bin/maya-studio`, conservation N-1/N-2, rollback.
+- `--check-updates`, `--update-repo`, `--update-studio`, `--rollback-studio --to`.
+- UI : carte « Mises à jour » dans Réglages (vérification au démarrage, progression,
+  installation, rollback), refus si installation `.deb`.
+- Signature minisign : hook `verify_signature` et `--require-signature` ; le manifeste publié
+  n'est pas signé (pas de clé configurée), SHA256 sur HTTPS fait foi.
+
 ### P8 — empaquetage
 
 - onedir **177 Mo** (PySide6 inclus), `.deb` **55 Mo** (`/opt/maya-studio`, `/usr/bin`,

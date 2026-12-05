@@ -23,7 +23,7 @@ Dépôt : `~/Apps/maya-studio`, branche `main`, binaire onedir 177 Mo (PySide6),
 | P4 — Assistant Qt | ✅ | 7 onglets, workers, token opt-in, découverte dépôt/modèles |
 | P5 — Toolchain install | ✅ | corrections packages/CUDA/driver/limits/oomd, `pkexec` en streaming, dry-run |
 | P6 — Modèles/HF | ⏳ | catalogue v1.2.0 + token opt-in ; téléchargement non lancé |
-| P7 — Mises à jour | ⏳ | `Repo.update` / `rollback` prêts |
+| P7 — Mises à jour | ✅ | dépôt + binaire, SHA256, symlink atomique, rollback, UI ; signature minisign à clé |
 | P8 — Empaquetage | ✅ | onedir 177 Mo, `.deb` 55 Mo, CI, scan anti-secret |
 | P9 — Finitions | ⏳ | — |
 
