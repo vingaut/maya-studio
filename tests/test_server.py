@@ -82,3 +82,31 @@ def test_urls_use_loopback_for_a_wildcard_or_empty_host() -> None:
     assert server.chat_url("0.0.0.0", 8081) == "http://127.0.0.1:8081/"
     assert server.api_url("::", 8081) == "http://127.0.0.1:8081/v1"
     assert server.chat_url("", 8081) == "http://127.0.0.1:8081/"
+
+
+def test_command_passes_api_key_and_gpu_order(tmp_path: Path) -> None:
+    spec = server.ServerSpec(
+        repo=tmp_path,
+        config=tmp_path / "maya.json",
+        gpus=(3, 1, 2),
+        host="0.0.0.0",
+        port=8080,
+        api_key="s3cret",
+    )
+    command = server.command(spec)
+    assert command[command.index("--gpus") + 1] == "3,1,2"
+    assert command[command.index("--host") + 1] == "0.0.0.0"
+    assert command[command.index("--api-key") + 1] == "s3cret"
+
+
+def test_is_wildcard_host() -> None:
+    assert server.is_wildcard_host("0.0.0.0")
+    assert server.is_wildcard_host("::")
+    assert server.is_wildcard_host("")
+    assert not server.is_wildcard_host("127.0.0.1")
+    assert not server.is_wildcard_host("192.168.1.20")
+
+
+def test_lan_urls_with_an_explicit_host() -> None:
+    assert server.lan_url(8080, "192.168.1.20") == "http://192.168.1.20:8080/"
+    assert server.lan_api_url(8080, "192.168.1.20") == "http://192.168.1.20:8080/v1"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -30,13 +31,71 @@ class ServerSpec:
 def command(spec: ServerSpec) -> list[str]:
     cmd = [str(Path(spec.repo) / "maya.sh"), "--config", str(spec.config)]
     if spec.gpus:
+        # L'ordre compte : Maya découpe les couches dans cet ordre.
         cmd += ["--gpus", ",".join(str(index) for index in spec.gpus)]
-    cmd += ["--host", spec.host, "--port", str(spec.port), "--plain"]
+    cmd += ["--host", spec.host, "--port", str(spec.port)]
+    if spec.api_key:
+        cmd += ["--api-key", spec.api_key]
+    cmd += ["--plain"]
     return cmd
 
 
+WILDCARD_HOSTS = ("", "0.0.0.0", "::", "[::]")
+
+
+def is_wildcard_host(host: str) -> bool:
+    """Vrai pour une écoute sur toutes les interfaces (réseau local)."""
+    return (host or "").strip() in WILDCARD_HOSTS
+
+
 def _connect_host(host: str) -> str:
-    return "127.0.0.1" if (host or "").strip() in ("", "0.0.0.0", "::", "[::]") else host.strip()
+    return "127.0.0.1" if is_wildcard_host(host) else host.strip()
+
+
+def lan_addresses() -> list[str]:
+    """Les IPv4 de cette machine sur son réseau local, sans loopback ni link-local.
+
+    La première est celle de la route par défaut (ce qu'un autre appareil doit taper) ; les
+    autres viennent du nom d'hôte. Aucun paquet n'est envoyé.
+    """
+    first: str | None = None
+    found: set[str] = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("10.255.255.255", 1))
+            first = sock.getsockname()[0]
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.add(info[4][0])
+    except OSError:
+        pass
+
+    def usable(ip: str | None) -> bool:
+        return bool(ip) and not str(ip).startswith(("127.", "169.254.", "0."))
+
+    return ([first] if usable(first) else []) + sorted(
+        ip for ip in found if usable(ip) and ip != first
+    )
+
+
+def lan_ip() -> str | None:
+    """La première adresse réseau locale, ou None."""
+    addresses = lan_addresses()
+    return addresses[0] if addresses else None
+
+
+def lan_url(port: int = 8080, host: str | None = None) -> str:
+    """L'URL de chat vue depuis un autre appareil du réseau local."""
+    ip = host or lan_ip()
+    return f"http://{ip}:{port}/" if ip else ""
+
+
+def lan_api_url(port: int = 8080, host: str | None = None) -> str:
+    """L'URL de l'API OpenAI-compatible vue depuis le réseau local."""
+    ip = host or lan_ip()
+    return f"http://{ip}:{port}/v1" if ip else ""
 
 
 def chat_url(host: str = "127.0.0.1", port: int = 8080) -> str:

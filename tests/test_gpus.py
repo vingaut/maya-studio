@@ -88,3 +88,12 @@ def test_diff_added_removed_moved() -> None:
 def test_diff_empty() -> None:
     gpus = GpuSet([make(0, "GPU-a")])
     assert gpus.diff(GpuSet([make(0, "GPU-a")])).empty
+
+
+def test_resolve_preserves_explicit_order() -> None:
+    """L'ordre choisi dans l'interface devient l'ordre de --gpus (couches de Maya)."""
+    gpus = GpuSet([make(0, "GPU-a"), make(1, "GPU-b"), make(2, "GPU-c")])
+    resolution = gpus.resolve(["GPU-c", "GPU-a", "GPU-b"])
+    assert resolution.ok
+    assert resolution.selection == ("GPU-c", "GPU-a", "GPU-b")
+    assert resolution.indices == (2, 0, 1)

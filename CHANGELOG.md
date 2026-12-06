@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.3.0 — 2026-12-06
+
+- **Ordre des GPU** : colonne « Ordre » dans l'onglet Matériel, tableau trié par ordre
+  d'utilisation, boutons « Monter » / « Descendre ». L'ordre choisi est celui passé à `--gpus`
+  (Maya découpe les couches dans cet ordre) et il est affiché dans l'onglet Serveur.
+- **Partage sur le réseau local** : case « Partager sur le réseau local (0.0.0.0) », adresses
+  LAN affichées, boutons « Copier l'URL réseau », « Copier l'API réseau » et « Tester le
+  réseau ». Le serveur écoute sur toutes les interfaces et reste joignable en local.
+- **Clé API** : champ dédié dans l'onglet Serveur, boutons « Générer » / « Copier » / « Afficher ».
+  Le partage sans clé demande une confirmation (n'importe qui sur le réseau pourrait utiliser le
+  modèle).
+- **CLI** : `--lan` (écoute sur 0.0.0.0) et `--api-key`.
+- Suppression d'une classe `ToolchainPage` dupliquée.
+- Tests : ordre explicite des GPU, commande `--gpus` / `--api-key`, URLs réseau.
+
 ## 2.2.0 — 2026-12-05
 
 - **Chat et API séparés dans l'interface** : le bouton « Ouvrir le chat » ouvre la racine du

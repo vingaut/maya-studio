@@ -41,25 +41,39 @@ class HardwarePage(QWidget):
         top.addWidget(button("Re-détecter", self.refresh))
         layout.addLayout(top)
 
-        self.table = QTableWidget(0, 6)
+        self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["Utiliser", "Index", "Nom", "VRAM", "CC", "UUID"]
+            ["Utiliser", "Ordre", "Index", "Nom", "VRAM", "CC", "UUID"]
         )
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.table.setSelectionMode(QTableWidget.NoSelection)
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
         layout.addWidget(self.table, 1)
 
         row = QHBoxLayout()
         row.addWidget(QLabel("Sélection :"))
         self.mode = QComboBox()
         self.mode.addItems(
-            ["Auto (toutes les cartes utilisables)", "Épinglée (cases à cocher)"]
+            ["Auto (toutes les cartes utilisables)", "Épinglée (ordre ci-dessous)"]
         )
         self.mode.currentIndexChanged.connect(self._mode_changed)
         row.addWidget(self.mode, 1)
+        self.up_button = button("Monter", lambda: self._move(-1))
+        self.down_button = button("Descendre", lambda: self._move(1))
+        row.addWidget(self.up_button)
+        row.addWidget(self.down_button)
         layout.addLayout(row)
+
+        self.order_hint = QLabel(
+            "L'ordre est celui de la colonne « Ordre » : Maya découpe les couches dans cet "
+            "ordre (--gpus). Sélectionnez une ligne puis « Monter » ou « Descendre »."
+        )
+        self.order_hint.setWordWrap(True)
+        self.order_hint.setObjectName("Muted")
+        layout.addWidget(self.order_hint)
+        self._select_uuid = ""
 
         self.warnings = QLabel("")
         self.warnings.setWordWrap(True)
@@ -82,14 +96,23 @@ class HardwarePage(QWidget):
         snapshot = report.snapshot
         gpus = snapshot.get("gpus") or []
         selected = set(report.resolution.selection)
+        order = {uuid: rank + 1 for rank, uuid in enumerate(report.resolution.selection)}
+        # Les cartes retenues d'abord, dans l'ordre d'utilisation ; les autres ensuite par index.
+        display = sorted(
+            gpus,
+            key=lambda gpu: (
+                order.get(gpu.get("uuid", ""), len(gpus) + 1),
+                gpu.get("index", 0),
+            ),
+        )
         pinned = report.resolution.mode != "auto"
 
         self.mode.blockSignals(True)
         self.mode.setCurrentIndex(1 if pinned else 0)
         self.mode.blockSignals(False)
 
-        self.table.setRowCount(len(gpus))
-        for row, gpu in enumerate(gpus):
+        self.table.setRowCount(len(display))
+        for row, gpu in enumerate(display):
             check = QCheckBox()
             check.setChecked(gpu.get("uuid") in selected)
             check.setEnabled(pinned)
@@ -98,6 +121,7 @@ class HardwarePage(QWidget):
             )
             self.table.setCellWidget(row, 0, check)
             values = [
+                str(order.get(gpu.get("uuid", ""), "—")),
                 str(gpu.get("index", "")),
                 str(gpu.get("name", "")),
                 f"{(gpu.get('vram_mib') or 0) / 1024:.0f} Go",
@@ -109,7 +133,14 @@ class HardwarePage(QWidget):
                 item.setFlags(item.flags() & ~Qt.ItemIsEditable)
                 self.table.setItem(row, column, item)
         self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
+        if self._select_uuid:
+            for row in range(self.table.rowCount()):
+                item = self.table.item(row, 6)
+                if item is not None and item.text() == self._select_uuid:
+                    self.table.selectRow(row)
+                    break
+            self._select_uuid = ""
 
         cuda = (snapshot.get("cuda") or {}).get("version") or "absent"
         self.summary.setText(
@@ -137,6 +168,9 @@ class HardwarePage(QWidget):
         self.window.status(
             f"{len(gpus)} GPU détecté(s), sélection {report.resolution.indices}"
         )
+        server = getattr(self.window, "server", None)
+        if server is not None:
+            server.refresh_gpus()
 
     def _mode_changed(self, index: int) -> None:
         if index == 0:
@@ -173,6 +207,53 @@ class HardwarePage(QWidget):
         self.context.settings.set_gpu_selection(current)
         self.context.settings.save()
         self.window.status("Sélection enregistrée")
+        self.refresh()
+
+    def _selected_uuid(self) -> str:
+        row = self.table.currentRow()
+        if row < 0:
+            return ""
+        item = self.table.item(row, 6)
+        return item.text() if item else ""
+
+    def _move(self, delta: int) -> None:
+        """Monte ou descend la carte sélectionnée dans l'ordre d'utilisation (--gpus)."""
+        uuid = self._selected_uuid()
+        if not uuid:
+            show_info(
+                self,
+                "Ordre des GPU",
+                "Sélectionnez d'abord une ligne du tableau, puis « Monter » ou « Descendre ».",
+            )
+            return
+        current = self.context.settings.gpu_selection
+        if isinstance(current, list):
+            order = [str(item) for item in current]
+        elif self.context.startup:
+            # « auto » : on épingle l'ordre courant avant de le modifier.
+            order = list(self.context.startup.resolution.selection)
+        else:
+            order = []
+        if uuid not in order:
+            show_info(
+                self,
+                "Ordre des GPU",
+                "Cochez d'abord cette carte dans la colonne « Utiliser ».",
+            )
+            return
+        index = order.index(uuid)
+        target = index + delta
+        if target < 0 or target >= len(order):
+            return
+        order[index], order[target] = order[target], order[index]
+        self.context.settings.set_gpu_selection(order)
+        self.context.settings.save()
+        self.mode.blockSignals(True)
+        self.mode.setCurrentIndex(1)
+        self.mode.blockSignals(False)
+        self._select_uuid = uuid
+        self.refresh()
+        self.window.status("Ordre des GPU enregistré")
 
 
 class RepoPage(QWidget):
@@ -299,105 +380,6 @@ class RepoPage(QWidget):
         self._action(f"Rollback {tag}", lambda: repo.rollback(tag))
 
 
-class ToolchainPage(QWidget):
-    def __init__(self, window: Any, context: Any):
-        super().__init__()
-        self.window = window
-        self.context = context
-        self.report = None
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
-
-        self.badge = Badge("…")
-        layout.addWidget(self.badge)
-        self.summary = QLabel("")
-        self.summary.setWordWrap(True)
-        self.summary.setObjectName("Subtitle")
-        layout.addWidget(self.summary)
-
-        self.table = QTableWidget(0, 2)
-        self.table.setHorizontalHeaderLabels(["Paquet", "État"])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        layout.addWidget(self.table, 1)
-
-        actions = QHBoxLayout()
-        actions.addWidget(button("Revérifier", self.refresh))
-        actions.addWidget(button("Voir la commande", self._command))
-        actions.addWidget(button("Installer les paquets", self._install))
-        actions.addStretch(1)
-        layout.addLayout(actions)
-
-        self.log = LogView()
-        layout.addWidget(self.log)
-        self.refresh()
-
-    def refresh(self) -> None:
-        self.window.run_async(
-            self.context.refresh_toolchain,
-            self._show,
-            self._error,
-            message="Détection de la toolchain…",
-        )
-
-    def _show(self, report: Any) -> None:
-        self.report = report
-        self.badge.set_state("ok" if report.ok else "warn", "complète" if report.ok else "incomplète")
-        cuda = report.cuda or {}
-        self.summary.setText(
-            f"CUDA {cuda.get('version') or 'absent'} · driver {report.driver or 'absent'} · "
-            f"CUDA recommandé {report.recommended_cuda or '—'} · "
-            f"pkexec {'oui' if report.pkexec else 'non'}"
-        )
-        self.table.setRowCount(len(toolchain.PACKAGES))
-        for row, name in enumerate(toolchain.PACKAGES):
-            installed = report.packages.get(name, False)
-            self.table.setItem(row, 0, QTableWidgetItem(name))
-            item = QTableWidgetItem("installé" if installed else "manquant")
-            item.setForeground(QColor("#34d399" if installed else "#f87171"))
-            self.table.setItem(row, 1, item)
-        self.log.append_lines(report.warnings)
-
-    def _error(self, error: str) -> None:
-        self.log.append_line(f"✗ {error}")
-        show_warning(self, "Toolchain", error)
-
-    def _command(self) -> None:
-        if not self.report:
-            return
-        if not self.report.missing:
-            show_info(self, "Toolchain", "Tous les paquets sont installés.")
-            return
-        show_info(
-            self,
-            "Commande d'installation",
-            " ".join(toolchain.install_command(self.report.missing)),
-        )
-
-    def _install(self) -> None:
-        if not self.report or not self.report.missing:
-            show_info(self, "Toolchain", "Rien à installer.")
-            return
-        command = " ".join(toolchain.install_command(self.report.missing))
-        if not confirm(
-            self,
-            "Installer les paquets",
-            f"Exécuter :\n\n{command}\n\nUn mot de passe administrateur sera demandé.",
-        ):
-            return
-        self.window.run_async(
-            lambda: toolchain.install(self.report.missing),
-            self._installed,
-            self._error,
-            message="Installation des paquets…",
-        )
-
-    def _installed(self, result: Any) -> None:
-        code, out, err = result
-        self.log.append_lines((out or err or "").splitlines())
-        self.window.status(f"apt terminé (code {code})")
-        self.refresh()
 class ToolchainPage(QWidget):
     lineReceived = Signal(str)
 

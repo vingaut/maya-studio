@@ -50,7 +50,8 @@ python3 -m venv .venv
 ## Premier lancement
 
 1. **Matériel** — GPU, VRAM, CUDA, driver, disques. Les cartes sont identifiées par UUID :
-   ajouter ou retirer une carte ne casse pas la sélection.
+   ajouter ou retirer une carte ne casse pas la sélection. La colonne **Ordre** et les boutons
+   **Monter** / **Descendre** fixent l'ordre d'utilisation (celui de `--gpus`).
 2. **Dépôt** — adopte `~/IA/project-maya` s'il existe, sinon clone le dépôt.
 3. **Toolchain** — paquets, CUDA, driver. Chaque correction affiche sa commande exacte ;
    `pkexec` demande le mot de passe administrateur.
@@ -66,13 +67,13 @@ python3 -m venv .venv
 
 | Onglet | Rôle |
 | --- | --- |
-| Matériel | GPU (UUID), sélection auto ou épinglée, CUDA, driver, RAM, disques |
+| Matériel | GPU (UUID), sélection auto ou épinglée, **ordre d'utilisation**, CUDA, driver, RAM, disques |
 | Dépôt | adoption, clone, fetch, mise à jour, rollback |
 | Toolchain | paquets, CUDA, driver, `limits.d`, `oomd` |
 | Modèle | catalogue, contexte, dossier des modèles, token |
 | Installation | plan, bootstrap, journal |
 | Calibration | mesure, réglage manuel, assisté, full auto |
-| Serveur | config, port, `/health`, démarrage, arrêt, chat et API, mesure/calibration |
+| Serveur | config, port, `/health`, démarrage, arrêt, chat et API, **partage réseau**, **clé API**, mesure/calibration |
 | Réglages | chemins, port, mises à jour, rapport |
 
 ### Chat et API
@@ -87,6 +88,33 @@ Le serveur Maya expose **deux adresses différentes** :
 Maya imprime `ready: http://…:8080/v1` au démarrage : c'est l'adresse de l'API, pas celle du
 chat. Ouvrir `/v1` dans un navigateur renvoie une page d'erreur ; Maya Studio ouvre donc
 toujours la racine.
+
+### Partager sur le réseau local
+
+Cocher **Partager sur le réseau local (0.0.0.0)** dans l'onglet Serveur : le serveur écoute
+alors sur toutes les interfaces, et l'interface affiche l'adresse à donner aux autres appareils,
+par exemple `http://192.168.1.170:8080/` (API : `http://192.168.1.170:8080/v1`). Les boutons
+**Copier l'URL réseau**, **Copier l'API réseau** et **Tester le réseau** sont là pour vérifier.
+
+Une **clé API** est conseillée dès que le serveur est partagé : le champ de l'onglet Serveur
+permet de la générer, de l'afficher et de la copier. Sans clé, Maya Studio demande une
+confirmation avant de démarrer, car n'importe qui sur le réseau pourrait utiliser le modèle.
+
+![Onglet Serveur — partage sur le réseau local](docs/screenshot-server.png)
+
+Si un autre appareil ne répond pas alors que le test local passe, ouvrir le port dans le pare-feu :
+
+```bash
+sudo ufw allow 8080/tcp
+```
+
+### Ordre des GPU
+
+L'ordre de la colonne **Ordre** est celui passé à `--gpus` : Maya y découpe les couches du
+modèle, donc les premières cartes reçoivent les premières couches. Le tableau liste les cartes
+retenues dans cet ordre ; sélectionner une ligne puis **Monter** / **Descendre** la déplace.
+Le passage en mode **Épinglée** fige la sélection ; le mode **Auto** reprend l'ordre par VRAM
+décroissante. L'onglet Serveur rappelle l'ordre utilisé (`GPU utilisés, dans l'ordre : …`).
 
 ## Calibration
 
@@ -121,6 +149,7 @@ maya-studio --toolchain --fix packages
 maya-studio --probe
 maya-studio --bootstrap --model glm-maya-xs --dry-run
 maya-studio --start --config ... --port 8081
+maya-studio --start --lan --api-key ma-cle --port 8080   # partage réseau local
 maya-studio --health
 maya-studio --stop
 maya-studio --check-updates

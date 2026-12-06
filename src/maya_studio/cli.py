@@ -14,7 +14,16 @@ from .core.diagnostics import build_report, export_zip
 from .core.gpus import GpuDiff, GpuSet
 from .core.repo import Repo, RepoError
 from .core.secrets import import_cli_token
-from .core.server import Server, ServerSpec, health, stop_pid
+from .core.server import (
+    Server,
+    ServerSpec,
+    chat_url,
+    health,
+    is_wildcard_host,
+    lan_api_url,
+    lan_url,
+    stop_pid,
+)
 from .core.settings import Settings, SettingsError
 from .core.startup import startup_check
 from .core.state import State, StateError
@@ -71,6 +80,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--health", action="store_true", help="interroge /health")
     parser.add_argument("--config", type=Path, help="config maya-*.json à démarrer")
     parser.add_argument("--host", help="hôte du serveur (défaut : préférences)")
+    parser.add_argument(
+        "--lan",
+        action="store_true",
+        help="écoute sur toutes les interfaces (0.0.0.0) : serveur visible sur le réseau local",
+    )
+    parser.add_argument("--api-key", help="clé API du serveur (conseillée avec --lan)")
     parser.add_argument("--port", type=int, help="port du serveur (défaut : préférences)")
 
     # secrets / UI
@@ -105,8 +120,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         settings.set_gpu_selection(args.gpus)
     if args.host is not None:
         settings.set("server.host", args.host)
+    elif args.lan:
+        settings.set("server.host", "0.0.0.0")
     if args.port is not None:
         settings.set("server.port", args.port)
+    if args.api_key is not None:
+        settings.set("server.api_key", args.api_key or None)
 
     if args.import_hf_token:
         source = import_cli_token()
@@ -405,11 +424,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("échec : /health ne répond pas", file=sys.stderr)
             server.stop(timeout=30)
             return 1
-        url = f"http://{settings.host}:{settings.port}"
+        url = chat_url(settings.host, settings.port)
         if args.json:
             _print_json(data)
         else:
             print(f"Prêt : {url}")
+            if is_wildcard_host(settings.host):
+                lan = lan_url(settings.port)
+                if lan:
+                    print(f"Réseau local : {lan} (API : {lan_api_url(settings.port)})")
+                else:
+                    print("Réseau local : aucune adresse IPv4 détectée")
         state.ensure_step(
             "READY",
             server={

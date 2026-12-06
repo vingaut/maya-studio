@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,18 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..core import diagnostics, updater
 from ..core.repo import Repo
-from ..core.server import Server, ServerSpec, api_url, chat_url, health, stop_pid
+from ..core.server import (
+    Server,
+    ServerSpec,
+    api_url,
+    chat_url,
+    health,
+    is_wildcard_host,
+    lan_addresses,
+    lan_api_url,
+    lan_url,
+    stop_pid,
+)
 from .widgets import Badge, Card, LogView, button, confirm, show_info, show_warning
 
 
@@ -51,6 +63,10 @@ class ServerPage(QWidget):
         row.addWidget(button("Rafraîchir", self.refresh_configs))
         layout.addLayout(row)
 
+        self.gpus_label = QLabel("")
+        self.gpus_label.setObjectName("Muted")
+        layout.addWidget(self.gpus_label)
+
         row2 = QHBoxLayout()
         row2.addWidget(QLabel("Hôte :"))
         self.host = QLineEdit(str(context.settings.host))
@@ -74,8 +90,37 @@ class ServerPage(QWidget):
         self.api = QLabel("")
         self.api.setObjectName("Muted")
         layout.addWidget(self.api)
-        self.host.textChanged.connect(lambda *_: self._update_urls())
+        self.host.textChanged.connect(self._host_changed)
         self.port.valueChanged.connect(lambda *_: self._update_urls())
+
+        lan_row = QHBoxLayout()
+        self.share = QCheckBox("Partager sur le réseau local (0.0.0.0)")
+        self.share.setChecked(is_wildcard_host(context.settings.host))
+        self.share.toggled.connect(self._share_toggled)
+        lan_row.addWidget(self.share)
+        self.lan = QLabel("")
+        self.lan.setObjectName("Muted")
+        self.lan.setWordWrap(True)
+        lan_row.addWidget(self.lan, 1)
+        lan_row.addWidget(button("Copier l'URL réseau", self._copy_lan))
+        lan_row.addWidget(button("Copier l'API réseau", self._copy_lan_api))
+        lan_row.addWidget(button("Tester le réseau", self._test_lan))
+        layout.addLayout(lan_row)
+
+        key_row = QHBoxLayout()
+        key_row.addWidget(QLabel("Clé API :"))
+        self.api_key = QLineEdit(str(context.settings.get("server.api_key") or ""))
+        self.api_key.setEchoMode(QLineEdit.Password)
+        self.api_key.setPlaceholderText(
+            "facultatif — conseillée dès que le serveur est partagé"
+        )
+        key_row.addWidget(self.api_key, 1)
+        self.show_key = QCheckBox("Afficher")
+        self.show_key.toggled.connect(self._toggle_key)
+        key_row.addWidget(self.show_key)
+        key_row.addWidget(button("Générer", self._generate_key))
+        key_row.addWidget(button("Copier", self._copy_key))
+        layout.addLayout(key_row)
         self._update_urls()
 
         row3 = QHBoxLayout()
@@ -112,6 +157,17 @@ class ServerPage(QWidget):
             self.config.addItem("(aucune config — lancez une installation)", None)
         self.config.blockSignals(False)
         self._update_buttons()
+        self.refresh_gpus()
+
+    def refresh_gpus(self) -> None:
+        """Montre l'ordre des GPU qui sera passé à `--gpus` (l'ordre compte pour Maya)."""
+        indices = self.context.gpu_indices
+        if indices:
+            self.gpus_label.setText(
+                "GPU utilisés, dans l'ordre : " + " → ".join(str(index) for index in indices)
+            )
+        else:
+            self.gpus_label.setText("GPU utilisés : sélection indisponible (onglet Matériel).")
 
     def _config_path(self) -> Path | None:
         value = self.config.currentData()
@@ -123,11 +179,105 @@ class ServerPage(QWidget):
             widget.setEnabled(has_config)
 
     def _update_urls(self) -> None:
-        """Les deux adresses, visibles même avant le démarrage : chat à `/`, API à `/v1`."""
+        """Chat local, API et adresse réseau (quand l'écoute est partagée)."""
         host = self.host.text().strip() or "127.0.0.1"
         port = self.port.value()
         self.url.setText(f"Chat (page web) : {chat_url(host, port)}")
         self.api.setText(f"API (clients OpenAI) : {api_url(host, port)}")
+        if is_wildcard_host(host):
+            addresses = lan_addresses()
+            if addresses:
+                urls = " · ".join(f"http://{ip}:{port}/" for ip in addresses)
+                self.lan.setText(f"Réseau local : {urls}")
+                self.lan.setToolTip(
+                    f"Depuis un autre appareil : {urls}\n"
+                    f"API : {lan_api_url(port, addresses[0])}\n"
+                    f"Si rien ne répond : sudo ufw allow {port}/tcp"
+                )
+            else:
+                self.lan.setText("Réseau local : aucune adresse IPv4 détectée.")
+        else:
+            self.lan.setText("Réseau local : désactivé (écoute sur 127.0.0.1).")
+
+    def _host_changed(self) -> None:
+        wildcard = is_wildcard_host(self.host.text())
+        self.share.blockSignals(True)
+        self.share.setChecked(wildcard)
+        self.share.blockSignals(False)
+        self._update_urls()
+
+    def _share_toggled(self, checked: bool) -> None:
+        if checked:
+            if not is_wildcard_host(self.host.text()):
+                self.host.setText("0.0.0.0")
+        elif is_wildcard_host(self.host.text()):
+            self.host.setText("127.0.0.1")
+        self._update_urls()
+
+    def _copy_lan(self) -> None:
+        addresses = lan_addresses()
+        if not addresses:
+            show_warning(self, "Réseau local", "Aucune adresse IPv4 détectée.")
+            return
+        url = lan_url(self.port.value(), addresses[0])
+        QGuiApplication.clipboard().setText(url)
+        self.window.status(f"URL réseau copiée : {url}")
+
+    def _copy_lan_api(self) -> None:
+        addresses = lan_addresses()
+        if not addresses:
+            show_warning(self, "Réseau local", "Aucune adresse IPv4 détectée.")
+            return
+        api = lan_api_url(self.port.value(), addresses[0])
+        QGuiApplication.clipboard().setText(api)
+        self.window.status(f"URL API réseau copiée : {api}")
+
+    def _test_lan(self) -> None:
+        addresses = lan_addresses()
+        if not addresses:
+            show_warning(self, "Réseau local", "Aucune adresse IPv4 détectée.")
+            return
+        ip = addresses[0]
+        port = self.port.value()
+        self.window.run_async(
+            lambda: health(ip, port),
+            lambda data: self._lan_checked(data, ip, port),
+            message=f"Test de http://{ip}:{port}/…",
+        )
+
+    def _lan_checked(self, data: Any, ip: str, port: int) -> None:
+        if data and data.get("status") == "ok":
+            show_info(
+                self,
+                "Réseau local",
+                f"Le serveur répond sur http://{ip}:{port}/\n"
+                f"API : http://{ip}:{port}/v1",
+            )
+            return
+        show_warning(
+            self,
+            "Réseau local",
+            f"Pas de réponse sur http://{ip}:{port}/.\n\n"
+            "Vérifiez que le serveur est démarré avec « Partager sur le réseau local ».\n"
+            f"Si ufw est actif : sudo ufw allow {port}/tcp",
+        )
+
+    def _toggle_key(self, checked: bool) -> None:
+        self.api_key.setEchoMode(QLineEdit.Normal if checked else QLineEdit.Password)
+
+    def _generate_key(self) -> None:
+        self.api_key.setText(secrets.token_urlsafe(24))
+        self.show_key.setChecked(True)
+        self.context.settings.set("server.api_key", self.api_key.text().strip() or None)
+        self.context.settings.save()
+
+    def _copy_key(self) -> None:
+        key = self.api_key.text().strip()
+        if not key:
+            show_warning(self, "Clé API", "Aucune clé à copier.")
+            return
+        QGuiApplication.clipboard().setText(key)
+        self.window.status("Clé API copiée")
 
     def check_port(self) -> None:
         """Signale un serveur déjà présent sur le port (sans rien arrêter)."""
@@ -161,7 +311,7 @@ class ServerPage(QWidget):
             gpus=self.context.gpu_indices,
             host=self.host.text().strip() or "127.0.0.1",
             port=self.port.value(),
-            api_key=self.context.settings.get("server.api_key"),
+            api_key=self.api_key.text().strip() or None,
         )
 
     def _start(self) -> None:
@@ -181,8 +331,19 @@ class ServerPage(QWidget):
                 f"Choisissez un autre port (par exemple {spec.port + 1}).",
             )
             return
+        if is_wildcard_host(spec.host) and not spec.api_key:
+            if not confirm(
+                self,
+                "Partage sans clé API",
+                "Le serveur sera joignable par tous les appareils du réseau local, "
+                "sans clé API.\n\n"
+                "N'importe qui sur ce réseau pourra utiliser le modèle.\n\n"
+                "Continuer quand même ?",
+            ):
+                return
         self.context.settings.set("server.host", spec.host)
         self.context.settings.set("server.port", spec.port)
+        self.context.settings.set("server.api_key", spec.api_key)
         self.context.settings.save()
         self.server = Server(spec, on_line=self.lineReceived.emit)
         self.server.start()
@@ -200,6 +361,11 @@ class ServerPage(QWidget):
             return
         url = chat_url(self.host.text(), self.port.value())
         api = api_url(self.host.text(), self.port.value())
+        lan = (
+            lan_url(self.port.value())
+            if is_wildcard_host(self.host.text())
+            else ""
+        )
         self.badge.set_state("ok", "prêt")
         self._update_urls()
         self.context.state.ensure_step(
@@ -208,12 +374,16 @@ class ServerPage(QWidget):
                 "port": self.port.value(),
                 "url": url,
                 "api_url": api,
+                "lan_url": lan or None,
                 "pid": self.server.process.pid
                 if self.server and self.server.process
                 else None,
             },
         )
-        self.window.status(f"Serveur prêt — chat : {url} · API : {api}")
+        message = f"Serveur prêt — chat : {url} · API : {api}"
+        if lan:
+            message += f" · réseau : {lan}"
+        self.window.status(message)
 
     def _failed(self, error: str) -> None:
         self.badge.set_state("bad", "échec du démarrage")

@@ -16,7 +16,7 @@ from . import compat, probe
 from .exec import Runner, run
 from .process import Process
 from .repo import DEFAULT_URL, Repo, RepoError
-from .server import Server, ServerSpec
+from .server import Server, ServerSpec, chat_url, is_wildcard_host, lan_url
 from .settings import Settings
 from .startup import StartupReport
 from .state import State
@@ -276,16 +276,18 @@ def run(
             report.error = message
             state.fail(message)
             return report
-        url = f"http://{settings.host}:{settings.port}"
+        url = chat_url(settings.host, settings.port)
+        lan = lan_url(settings.port) if is_wildcard_host(settings.host) else ""
         state.ensure_step(
             "READY",
             server={
                 "port": settings.port,
                 "url": url,
+                "lan_url": lan or None,
                 "pid": server.process.pid if server.process else None,
             },
         )
-        emit("start", "done", url)
+        emit("start", "done", f"{url} (réseau : {lan})" if lan else url)
 
     report.ok = True
     return report
